@@ -18,6 +18,18 @@ version has no heading here.
 
 ### Added
 
+- **The `crib-memory` skill** (Agent Skills; MCP skills extension,
+  SEP-2640), following mcp-combiner's skills-distribution contract. The
+  detailed guidance moved out of the always-on directive into a skill shipped
+  in the package and served by the server (`skill://crib-memory/SKILL.md`,
+  `_manifest`; `skills/list` on 2026 sessions). The directive
+  (`CLAUDE.md.example` and the plugins' `instructions.txt`) and the server's
+  instructions keep the five cues, the project rule and a pointer to the
+  skill. Standalone install: `crib skills install|uninstall|status [--target
+  claude|agents|all]`, `/cribsheet:skill` (Claude Code) and `/crib skill`
+  (Pi); each copy carries an `.installed-by` marker, and a copy mcp-combiner
+  manages, or one cribsheet didn't install, is never touched. `skill` and
+  `skills` are reserved facet names.
 - `crib bundle seed DIR NAME`: a new, real project seeded from a bundle's
   project (its overlay by default): its items (all facets, or `--facets`) and
   symbol records (`--no-symbols` to skip), read as untrusted input (regular

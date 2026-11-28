@@ -226,6 +226,8 @@ RESERVED_NAMES = frozenset(
         "info",
         "ops",
         "serve",
+        "skill",
+        "skills",
         "status",
         "code",
         "project",

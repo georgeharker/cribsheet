@@ -210,12 +210,16 @@ export default function cribsheet(pi: ExtensionAPI): void {
     if (wantCommand) {
         pi.registerCommand("crib", {
             description:
-                "Consult crib (recall memory + code index); verbs: system-prompt (show the directive), install-config [path] (write mcp.json)",
+                "Consult crib (recall memory + code index); verbs: system-prompt (show the directive), install-config [path] (write mcp.json), skill [install|uninstall|status] (the crib-memory skill in ~/.agents/skills)",
             getArgumentCompletions: (prefix) => completeVerbs(prefix),
             handler: async (args, ctx) => {
                 const arg = args.trim()
                 if (arg === "system-prompt") {
                     showDirective(ctx, "cribsheet", CRIB_DIRECTIVE, wantInstructions)
+                    return
+                }
+                if (arg === "skill" || arg.startsWith("skill ")) {
+                    await runSkills(ctx, arg.slice("skill".length).trim() || "install")
                     return
                 }
                 if (arg === "install-config" || arg.startsWith("install-config ")) {
@@ -353,7 +357,34 @@ export default function cribsheet(pi: ExtensionAPI): void {
 // Slash-command verbs. `system-prompt` shows the directive this extension injects — the
 // show-command pattern from pi-custom-system-prompt, since `before_agent_start`
 // injections are per-turn and never appear in Pi's own `/system-prompt` (base only).
-const COMMAND_VERBS = ["system-prompt", "install-config"]
+const COMMAND_VERBS = ["system-prompt", "install-config", "skill"]
+
+// ── /crib skill [install|uninstall|status]: the crib-memory skill on disk ──
+// Pi reads ~/.agents/skills (the skills-distribution contract's `agents` target).
+// Runs the crib CLI's own installer (`crib skills <action> --target agents`),
+// resolved like every other /crib verb.
+const SKILL_ACTIONS = ["install", "uninstall", "status"]
+
+async function runSkills(ctx: ExtensionCommandContext, action: string): Promise<void> {
+    const notify = (msg: string, level: "info" | "warn" | "error") => ctx.ui?.notify?.(msg, level)
+    if (!SKILL_ACTIONS.includes(action)) {
+        notify(`crib skill: unknown action "${action}". Try: ${SKILL_ACTIONS.join(", ")}`, "warn")
+        return
+    }
+    const crib = resolveCrib()
+    if (!crib) {
+        notify("crib skill: CLI not found; install cribsheet or set $PI_CRIBSHEET_COMMAND", "error")
+        return
+    }
+    const r = spawnSync(crib.cmd, [...crib.args, "skills", action, "--target", "agents"], {
+        stdio: "pipe",
+        env: process.env,
+        encoding: "utf8",
+    })
+    const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim()
+    if (r.error) notify(`crib skill: ${r.error.message}`, "error")
+    else notify(out || `crib skill ${action}: done`, r.status === 0 ? "info" : "warn")
+}
 function completeVerbs(prefix: string): AutocompleteItem[] | null {
     const p = prefix.trim()
     const matches = COMMAND_VERBS.filter((v) => v.startsWith(p))

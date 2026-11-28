@@ -146,6 +146,15 @@ Prefer to wire it by hand? Copy [`CLAUDE.md.example`](CLAUDE.md.example) into yo
 global `$CLAUDE_CONFIG_DIR/CLAUDE.md` — that one-line directive is what keeps the
 habit in context (tool descriptions alone load too late to form it).
 
+The directive is short: it names the cues. The detail behind them (verb tables,
+decision deps and taint, the plan facet, importing a doc) is the **`crib-memory`
+skill**. The server serves it (`skill://crib-memory/SKILL.md`; behind
+mcp-combiner, `skill://cribsheet/crib-memory/SKILL.md`, which the combiner
+installs for you). Without the combiner, install it yourself: `/cribsheet:skill`
+in Claude Code, `/crib skill` in Pi, or `crib skills install [--target
+claude|agents]` (`uninstall` and `status` too). A copy mcp-combiner manages, or
+one cribsheet didn't install, is left alone.
+
 **3 — Set up generation (recommended).** crib uses an LLM to write a one-line
 description and search keywords for every code symbol, and optional summaries of
 your notes. They are what let `code lookup` find a function by what it does rather

@@ -1917,6 +1917,14 @@ def build_parser() -> argparse.ArgumentParser:
     s = memsub.add_parser("history", help="git history for the tree (or a note)")
     s.add_argument("relpath", nargs="?")
 
+    n_skills = sub.add_parser(
+        "skills", help="install the crib-memory skill (the full guidance) into a "
+        "client's skills directory, or remove or check it")
+    n_skills.add_argument("skills_action", choices=["install", "uninstall", "status"])
+    n_skills.add_argument(
+        "--target", dest="skills_target", choices=["claude", "agents", "all"],
+        default="all", help="claude ($CLAUDE_CONFIG_DIR/skills, else ~/.claude/skills), "
+        "agents (~/.agents/skills: Pi, OpenCode), or all (default)")
     n_bundle = sub.add_parser(
         "bundle",
         help="self-contained, disposable crib roots handed to a sandbox "
@@ -4451,6 +4459,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "info":
         cmd_info(args.json)
         return 0
+    if args.cmd == "skills":  # local: copies the packaged skill, no daemon
+        from . import skill_install
+
+        return skill_install.cli([args.skills_action, "--target", args.skills_target])
     if args.cmd == "bundle":
         from .errors import CribUserError
 
