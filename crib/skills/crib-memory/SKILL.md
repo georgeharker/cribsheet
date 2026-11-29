@@ -69,7 +69,7 @@ prose and silently drops the edges, which were the part worth keeping.
 Writes need an explicit `project=`, like every call (see *Projects* below). Name
 the project the fact is *about*: the repo you're in, or `default` (or that tool's own
 project) for cross-cutting knowledge like a CLI or editor convention. Say where it landed.
-To pin a hard-won insight about a symbol: `code_append <symbol> "…"`.
+To pin a hard-won insight about a symbol: `learning_add <symbol> "…"`.
 
 ### 4. Just settled a question — or about to explain why? Use the decision graph.
 

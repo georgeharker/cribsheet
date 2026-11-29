@@ -551,12 +551,12 @@ def _seeded_bundle(trusted, tmp_path):
     base_id = _id_of(base)
     (ov / "design" / "review-finding.md").write_text(
         "---\nid: 01J0000000000000000000000Z\ntitle: Review finding\ntype: design\n"
-        f"status: active\ndeps:\n- {base_id}\nchecked: {{}}\n---\n\nFound it.\n")
+        f"status: active\ndeps:\n- {base_id}\nchecked: {{}}\n---\n\nFound it.\n"
+    )
     return ov, base_id
 
 
-def test_seed_makes_a_new_project_with_fresh_ids_and_an_intact_graph(trusted,
-                                                                      tmp_path):
+def test_seed_makes_a_new_project_with_fresh_ids_and_an_intact_graph(trusted, tmp_path):
 
     ov, base_id = _seeded_bundle(trusted, tmp_path)
     bundles_out = bundles.seed(trusted, tmp_path / "b", "reviewed")
@@ -564,7 +564,9 @@ def test_seed_makes_a_new_project_with_fresh_ids_and_an_intact_graph(trusted,
     dest = trusted.project_dir("reviewed")
     texts = {p.name: p.read_text() for p in (dest / "design").glob("*.md")}
     ids = {n: _id_of(t) for n, t in texts.items()}
-    assert base_id not in ids.values() and "01J0000000000000000000000Z" not in ids.values()
+    assert (
+        base_id not in ids.values() and "01J0000000000000000000000Z" not in ids.values()
+    )
     finding = texts["review-finding.md"]
     other = next(i for n, i in ids.items() if n != "review-finding.md")
     assert f"- {other}" in finding  # the dep follows its item to the fresh id
@@ -574,12 +576,20 @@ def test_seed_makes_a_new_project_with_fresh_ids_and_an_intact_graph(trusted,
 
 def test_seed_options_facets_symbols_proposed(trusted, tmp_path):
     _seeded_bundle(trusted, tmp_path)
-    out = bundles.seed(trusted, tmp_path / "b", "r2", facet_names=["design"],
-                       symbols=False, proposed=True)
+    out = bundles.seed(
+        trusted,
+        tmp_path / "b",
+        "r2",
+        facet_names=["design"],
+        symbols=False,
+        proposed=True,
+    )
     dest = trusted.project_dir("r2")
     assert out["copied"] == {"design": 2}
     assert not (dest / "notes").exists() and not (dest / "symbol_index").exists()
-    assert all("status: proposed" in p.read_text() for p in (dest / "design").glob("*.md"))
+    assert all(
+        "status: proposed" in p.read_text() for p in (dest / "design").glob("*.md")
+    )
     with pytest.raises(CribUserError, match="no facet"):
         bundles.seed(trusted, tmp_path / "b", "r3", facet_names=["nope"])
 
@@ -617,9 +627,98 @@ def test_the_seed_cli_creates_seeds_and_indexes(trusted, tmp_path, capsys):
     from crib import cli
 
     _seeded_bundle(trusted, tmp_path)
-    assert cli.main(["--no-daemon", "bundle", "seed", str(tmp_path / "b"),
-                     "reviewed"]) == 0
+    assert (
+        cli.main(["--no-daemon", "bundle", "seed", str(tmp_path / "b"), "reviewed"])
+        == 0
+    )
     assert "seeded reviewed" in capsys.readouterr().out
     assert (trusted.project_dir("reviewed") / "design" / "review-finding.md").exists()
-    assert cli.main(["--no-daemon", "bundle", "seed", str(tmp_path / "b"),
-                     "reviewed"]) == 2  # exists
+    assert (
+        cli.main(["--no-daemon", "bundle", "seed", str(tmp_path / "b"), "reviewed"])
+        == 2
+    )  # exists
+
+
+def _ULID_RE_IN(text: str) -> bool:
+    return bundles._ULID_RE.search(text) is not None
+
+
+def test_seed_keeps_the_seeded_graph_current(trusted, tmp_path):
+    """Ids are rewritten in frontmatter only: prose citing another item's id
+    stays byte-identical, so the fingerprints a dependent recorded still hold
+    and the seeded project has no stale decisions (review of 09ce0af)."""
+    from crib.app import Crib
+
+    crib = Crib(trusted, Config(), InMemoryStore())
+    ground = _id_of(next((trusted.project_dir("toucan") / "design").glob("*.md")).read_text())
+    base = run(crib.design_add("Base", f"Builds on {ground}; see it for history.",
+                               deps=[ground], project="toucan"))
+    run(crib.design_add("Child", "Rests on Base.", deps=[base["id"]], project="toucan"))
+    assert crib.design_check(project="toucan")["tainted"] == []  # current before
+    _create(trusted, tmp_path, context=[], vectors=False)
+    out = bundles.seed(trusted, tmp_path / "b", "reviewed")
+    src = tmp_path / "b" / "data" / "projects" / "toucan@pr-1" / "design"
+    for f in src.glob("*.md"):  # every body arrives byte-identical (ids in prose too)
+        seeded_text = (trusted.project_dir("reviewed") / "design" / f.name).read_text()
+        assert bundles._split_frontmatter(seeded_text)[1] == \
+            bundles._split_frontmatter(f.read_text())[1], f.name
+    assert _ULID_RE_IN(bundles._split_frontmatter(
+        (src / "base.md").read_text())[1])  # the prose really does cite an id
+    assert out["dangling_refs"] == 0
+    seeded = Crib(trusted, Config(), InMemoryStore())
+    run(seeded.reconcile_all())
+    check = seeded.design_check(project="reviewed")
+    assert check["designs"] == 3 and check["tainted"] == [], check
+
+
+def test_seed_counts_references_to_items_not_copied(trusted, tmp_path):
+    _seeded_bundle(trusted, tmp_path)
+    out = bundles.seed(trusted, tmp_path / "b", "r5", facet_names=["design"])
+    assert out["dangling_refs"] == 0
+    ov = tmp_path / "b" / "data" / "projects" / "toucan@pr-1"
+    (ov / "plans").mkdir(exist_ok=True)
+    (ov / "plans" / "p.md").write_text(
+        "---\nid: 01J0000000000000000000000P\ntitle: P\ntype: plan\nstatus: todo\n"
+        "deps:\n- 01J0000000000000000000000Z\n---\n\nwork\n"
+    )
+    out = bundles.seed(trusted, tmp_path / "b", "r6", facet_names=["plans"])
+    assert out["dangling_refs"] == 1  # its dep is a design item, not copied
+
+
+def test_proposed_changes_only_the_frontmatter(trusted, tmp_path):
+    ov, _ = _seeded_bundle(trusted, tmp_path)
+    (ov / "design" / "quoted.md").write_text(
+        "---\nid: 01J0000000000000000000000Q\ntitle: Q\ntype: design\n"
+        "status: superseded\n---\n\nexample:\nstatus: active\nend\n"
+    )
+    bundles.seed(trusted, tmp_path / "b", "r7", proposed=True)
+    text = (trusted.project_dir("r7") / "design" / "quoted.md").read_text()
+    assert "status: superseded" in text and "\nstatus: active\nend" in text
+
+
+def test_seed_refuses_a_symlinked_data_dir(trusted, tmp_path):
+    _create(trusted, tmp_path, context=[], vectors=False)
+    b = tmp_path / "b"
+    import shutil
+
+    shutil.move(str(b / "data"), str(tmp_path / "elsewhere"))
+    (b / "data").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(CribUserError, match="symlink"):
+        bundles.seed(trusted, b, "x")
+
+
+def test_seed_caps_the_total(trusted, tmp_path, monkeypatch):
+    _seeded_bundle(trusted, tmp_path)
+    monkeypatch.setattr(bundles, "_SEED_MAX_FILES", 1)
+    with pytest.raises(CribUserError, match="refusing"):
+        bundles.seed(trusted, tmp_path / "b", "x")
+
+
+def test_listing_drops_old_expiry_fields(trusted, tmp_path):
+    _create(trusted, tmp_path, context=[], vectors=False)
+    reg = bundles.registry(trusted)
+    for entry in reg.values():
+        entry["expires"] = entry["max_expires"] = "2026-01-01T00:00:00+00:00"
+    bundles._save_registry(trusted, reg)
+    row = bundles.listing(trusted)[0]
+    assert "expires" not in row and "max_expires" not in row

@@ -1920,7 +1920,9 @@ def build_parser() -> argparse.ArgumentParser:
     n_skills = sub.add_parser(
         "skills", help="install the crib-memory skill (the full guidance) into a "
         "client's skills directory, or remove or check it")
-    n_skills.add_argument("skills_action", choices=["install", "uninstall", "status"])
+    n_skills.add_argument("skills_action", nargs="?", default="install",
+                          choices=["install", "uninstall", "status"],
+                          help="default: install")
     n_skills.add_argument(
         "--target", dest="skills_target", choices=["claude", "agents", "all"],
         default="all", help="claude ($CLAUDE_CONFIG_DIR/skills, else ~/.claude/skills), "
@@ -4095,6 +4097,24 @@ def _reconcile(cfg: Any) -> Any:
         crib.close()
 
 
+def _delete_in_daemon(args: Any, cfg: Any) -> bool:
+    """Does `project delete` go to the running daemon? Only when nothing scopes
+    it to THIS process: not --no-daemon, not confined (--root), no --writable /
+    $CRIB_WRITABLE and no --store / $CRIB_STORE (the daemon has its own; this
+    process's allowlist and store must govern the delete), and a daemon is up.
+    Otherwise it runs in-process, where those apply."""
+    import os
+
+    from .access import WRITABLE_ENV
+    from .paths import confined_root
+
+    if args.no_daemon or confined_root() is not None:
+        return False
+    if os.environ.get(WRITABLE_ENV) is not None or os.environ.get("CRIB_STORE") is not None:
+        return False
+    return _daemon_is_up(cfg)
+
+
 def _delete_confirmation(proj: str) -> Callable[[str], str | None]:
     """The daemon's delete confirmation, answered for a human who has already
     confirmed in the terminal: echo `proj` to the question naming it
@@ -4274,6 +4294,8 @@ def _bundle_cmd(args: Any) -> int:
         copied = ", ".join(f"{k} {v}" for k, v in out["copied"].items()) or "nothing"
         human = (f"seeded {out['project']} from {out['from']}: {copied}; "
                  f"{out['ids_renewed']} item ids renewed"
+                 + (f"; {out['dangling_refs']} references to items not copied"
+                    if out.get("dangling_refs") else "")
                  + ("; decisions land proposed" if out["proposed"] else ""))
     else:  # delete
         out = bundles.delete(paths, args.dir)
@@ -4520,11 +4542,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "project" and args.project_verb == "delete":
         # Deletion is ALWAYS human-confirmed: MCP mode elicits (the tool refuses
         # without an affirmation); the CLI confirms HERE, in the terminal
-        # (`--yes` for scripts, piped stdin without it refuses). The verb runs
-        # in-process even when a daemon runs — the tool-level elicitation is
-        # not the CLI's confirmation — with a pre-flight fence against the
-        # daemon's in-flight sweep (attached daemons only: the fence must
-        # never SPAWN one, whose startup reconcile would race the delete).
+        # (`--yes` for scripts, piped stdin without it refuses). With a daemon
+        # up it is handed to the daemon (see _delete_in_daemon), which answers
+        # its own confirmation from the one given here; otherwise it runs
+        # in-process. Either way after a pre-flight fence against the daemon's
+        # in-flight sweep (attached daemons only: the fence must never SPAWN
+        # one, whose startup reconcile would race the delete).
         # Inside the try: a fenced refusal (default project, missing name,
         # conflict) is a user error with the same formatting as every other
         # refusal — never a raw traceback, and --json gets the error payload.
@@ -4533,7 +4556,7 @@ def main(argv: list[str] | None = None) -> int:
             _daemon_sweep_fence(cfg, proj)
             if not _confirm_delete_terminal(args, proj):
                 return 2
-            if not args.no_daemon and _daemon_is_up(cfg):
+            if _delete_in_daemon(args, cfg):
                 # A running daemon deletes it ITSELF, so its warm state
                 # (watchers, caches, queues) goes too. Its tool elicits the
                 # confirmation; the human has just given it here, so the

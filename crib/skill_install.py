@@ -223,7 +223,8 @@ def cli(argv: list[str]) -> int:
         prog="crib skills",
         description="Install cribsheet's crib-memory skill into a client's skills directory.",
     )
-    parser.add_argument("action", choices=["install", "uninstall", "status"])
+    parser.add_argument("action", nargs="?", default="install",
+                        choices=["install", "uninstall", "status"])
     parser.add_argument(
         "--target",
         choices=[*TARGETS, "all"],

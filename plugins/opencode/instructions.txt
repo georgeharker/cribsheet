@@ -15,7 +15,7 @@ yourself in the middle of:
 | **1. About to grep**, or open a file to see what it does | `code_lookup "what it does, in your words"`, then `code_dossier <symbol>`; not indexed? `project_index` first. grep is the fallback, never the opening move |
 | **2. About to answer from your own knowledge** about a project, decision or convention | `note_lookup` / `note_apropos` first: what's stored may be more current |
 | **3. Just understood something** (a convention, gotcha, contract) | store it now: `note_lookup`, then `note_append`/`note_edit` or `note_store`; a symbol's insight is `learning_add` |
-| **4. Just settled a question**, or about to explain why it's built this way | the decision graph, not a note: `design_lookup` first, `design_add` with deps (`design_supersede` to replace), `design_check` before changing one |
+| **4. Just settled a question**, or about to explain why it's built this way | the decision graph, not a note: `design_lookup` first, `design_add` with deps (`design_supersede` to replace), `design_check` before changing one; a hit marked `tainted` is `design_read` before you reason from it |
 | **5. About to write a todo list**, anywhere | `plan_lookup`, then `plan_add` (one call, a batch, deps on the decisions it rests on); `plan_next` is "where was I" |
 
 **Name the project on every call:** `project=<name>` or `project_path=<a path in that
@@ -26,6 +26,7 @@ cross-cutting knowledge). Say where it landed.
 A `<noun>_*` family you don't recognise is a declared facet: use it for that kind
 of item, not `note_store`.
 
-**Load the `crib-memory` skill** before your first real use of crib in a session, and
+**Load the `crib-memory` skill** (installed by `crib skills install`, or read the server's
+`skill://crib-memory/SKILL.md`) before your first real use of crib in a session, and
 whenever you're unsure of a verb: it has the full tables, how deps and taint work,
 how to import a doc (`design_import` / `plan_import`), and the rest.

@@ -554,8 +554,8 @@ class CodeIndexer:
         from .diag import DIAG
 
         syms = list(pending.values())
-        DIAG.what(f"{proj}: {rel}")  # the generation call's status row says so
-        descs = await asyncio.to_thread(describe_symbols, self.config.generate, syms)
+        with DIAG.labelled(f"{proj}: {rel}"):  # the generation call's status row
+            descs = await asyncio.to_thread(describe_symbols, self.config.generate, syms)
         if not descs:
             return {"described": 0, "file": rel}
         store = SymbolIndex(self.paths.project_dir(proj))

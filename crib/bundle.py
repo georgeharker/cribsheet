@@ -474,10 +474,13 @@ def _build_vectors(
 def listing(paths: Paths) -> list[dict[str, Any]]:
     """Registered bundles: the registry's entry, and whether the directory is
     still there (`present` / `missing`)."""
+    # an entry from 0.28.0-dev1..dev3 may carry expires / max_expires: no
+    # expiry happens any more, so they're not passed on
+    gone = ("expires", "max_expires")
     return [
         {
             "bundle": path,
-            **entry,
+            **{k: v for k, v in entry.items() if k not in gone},
             "state": "present" if Path(path).is_dir() else "missing",
         }
         for path, entry in sorted(registry(paths).items())
@@ -506,6 +509,8 @@ def delete(paths: Paths, bundle: Path) -> dict[str, Any]:
 
 # what seeding reads from a bundle (written in a sandbox: untrusted input)
 _SEED_MAX = 1024 * 1024  # bytes per file: an item or a symbol record is small
+_SEED_MAX_FILES = 50_000  # files per seed (a large project's records fit)
+_SEED_MAX_TOTAL = 512 * 1024 * 1024  # bytes per seed
 _ULID_RE = __import__("re").compile(r"\b[0-9A-HJKMNP-TV-Z]{26}\b")
 
 
@@ -555,8 +560,11 @@ def seed_source(bundle: Path, project: str | None = None) -> tuple[str, Path]:
     project (its overlay: the only project under DIR/data/projects)."""
     bundle = bundle.expanduser().resolve()
     pdir = bundle / "data" / "projects"
-    if not pdir.is_dir() or pdir.is_symlink():
-        raise CribUserError(f"{bundle} is not a bundle (no data/projects)")
+    # every step below the bundle checked: a sandbox could plant `data` itself
+    # as a symlink to anywhere on the host
+    if any(d.is_symlink() for d in (bundle / "data", pdir)) or not pdir.is_dir():
+        raise CribUserError(f"{bundle} is not a bundle (no data/projects, or "
+                            "reached through a symlink)")
     if project is None:
         names = sorted(
             p.name for p in pdir.iterdir() if p.is_dir() and not p.is_symlink()
@@ -612,32 +620,48 @@ def seed(
             chosen.append(spec.store)
         stores = list(dict.fromkeys(chosen))
     items = {s: _seed_files(src / s, ".md") for s in stores}
+    sym_files = _seed_files(src / "symbol_index", ".toml") if symbols else []
+    every = [t for files in items.values() for _r, t in files] + [t for _r, t in sym_files]
+    if len(every) > _SEED_MAX_FILES or sum(len(t) for t in every) > _SEED_MAX_TOTAL:
+        raise CribUserError(
+            f"{bundle}: more than {_SEED_MAX_FILES} files or "
+            f"{_SEED_MAX_TOTAL // (1024 * 1024)} MiB to seed; refusing")
     # fresh ids: the old -> new map, from every copied item's frontmatter `id:`
     remap: dict[str, str] = {}
     for files in items.values():
         for _rel, text in files:
-            head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+            head, _body = _split_frontmatter(text)
             for line in head.splitlines():
                 if line.startswith("id:"):
                     old = line[3:].strip().strip("'\"")
                     if _ULID_RE.fullmatch(old):
                         remap.setdefault(old, new_ulid())
+    own = set(remap)
+    dangling: set[str] = set()
 
     def rewrite(text: str) -> str:
-        return _ULID_RE.sub(lambda m: remap.get(m.group(0), m.group(0)), text)
+        """Ids rewritten in the FRONTMATTER only (id, deps, checked, links ...):
+        the body is the item's prose, whose fingerprint a dependent's
+        `checked` recorded, so it must arrive byte-identical."""
+        head, body = _split_frontmatter(text)
+        for m in _ULID_RE.finditer(head):
+            if m.group(0) not in own:
+                dangling.add(m.group(0))
+        return _ULID_RE.sub(lambda m: remap.get(m.group(0), m.group(0)), head) + body
 
     counts: dict[str, int] = {}
     for s, files in items.items():
         for rel, text in files:
             text = rewrite(text)
             if proposed and s == "design":
-                text = text.replace("\nstatus: active\n", "\nstatus: proposed\n", 1)
+                head, body = _split_frontmatter(text)
+                text = head.replace("\nstatus: active\n", "\nstatus: proposed\n", 1) + body
             out = dest / s / rel
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(text)
             counts[s] = counts.get(s, 0) + 1
     if symbols:
-        for rel, text in _seed_files(src / "symbol_index", ".toml"):
+        for rel, text in sym_files:
             out = dest / "symbol_index" / rel
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(text)
@@ -647,5 +671,18 @@ def seed(
         "from": f"{bundle.expanduser().resolve()}#{name}",
         "copied": counts,
         "ids_renewed": len(remap),
+        # references to items not copied (another facet left out, or an item
+        # the bundle never had): they point nowhere in the new project
+        "dangling_refs": len(dangling),
         "proposed": proposed,
     }
+
+
+def _split_frontmatter(text: str) -> tuple[str, str]:
+    """(frontmatter including both --- fences, body); ("", text) without one."""
+    if not text.startswith("---\n"):
+        return "", text
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        return "", text
+    return text[: end + 5], text[end + 5 :]

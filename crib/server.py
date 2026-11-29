@@ -508,8 +508,9 @@ def build_server(crib: Crib | None = None, tools: str | list[str] | None = None)
                 if ro
                 else ""
             )
-            + "Any tool named in the guidance below that belongs to a set not "
-            "listed here is NOT on this server — don't call it. "
+            + "Any tool named in the guidance below, or in the crib-memory skill, "
+            "that belongs to a set not listed here is NOT on this server — don't "
+            "call it. "
         )
     crib = crib or Crib.open()
     mcp = FastMCP(

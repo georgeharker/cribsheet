@@ -77,10 +77,16 @@ class Diagnostics:
         if (token := _JOB.get()) is not None:
             self.update(token, detail)
 
-    def what(self, detail: str) -> None:
-        """Label the generation calls made from here on, in this context
-        (a task, or a thread started from it)."""
-        _WHAT.set(detail)
+    @contextlib.contextmanager
+    def labelled(self, detail: str) -> Iterator[None]:
+        """Label the generation calls made inside the block, in this context
+        (a task, or a thread started from it); the previous label comes back
+        after, so a later unlabelled call never shows a stale one."""
+        token = _WHAT.set(detail)
+        try:
+            yield
+        finally:
+            _WHAT.reset(token)
 
     def current_what(self) -> str:
         return _WHAT.get()

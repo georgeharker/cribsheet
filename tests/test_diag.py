@@ -208,7 +208,7 @@ def test_a_spawned_task_reports_its_progress_on_its_own_row(tmp_path, monkeypatc
 
 def test_a_generation_call_says_what_it_is_for(monkeypatch):
     """A generation call's row carries the label set where it was made
-    (DIAG.what), read in the caller: the pool thread has its own context."""
+    (DIAG.labelled), read in the caller: the pool thread has its own context."""
     from crib import generate
     from crib.config import GenerateConfig
     from crib.diag import DIAG
@@ -220,9 +220,7 @@ def test_a_generation_call_says_what_it_is_for(monkeypatch):
                     if j["job"] == "generation (probe)")
         return "ok"
 
-    DIAG.what("cribsheet: crib/app.py")
-    try:
+    with DIAG.labelled("cribsheet: crib/app.py"):
         assert generate._bounded(GenerateConfig(), "probe", fn) == "ok"
-    finally:
-        DIAG.what("")
     assert rows and rows[0].get("detail") == "cribsheet: crib/app.py"
+    assert DIAG.current_what() == ""  # restored: a later call isn't mislabelled

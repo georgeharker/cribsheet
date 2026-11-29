@@ -860,11 +860,11 @@ class Crib:
                     rel = target.split(":", 1)[1]
                     DIAG.progress(f"{name}: {rel} ({attempted} of at most {budget} "
                                   f"files; {pending} waiting)")
-                    DIAG.what(f"{name}: {rel}")
                     try:  # inline: describe now, no queue — per-file boundary
-                        await asyncio.to_thread(
-                            self._index_code_file_tracked, root, rel, name, True
-                        )
+                        with DIAG.labelled(f"{name}: {rel}"):
+                            await asyncio.to_thread(
+                                self._index_code_file_tracked, root, rel, name, True
+                            )
                     except Exception as e:  # noqa: BLE001 — see comment below
                         print(
                             f"[crib] enrichment catch-up: skipped {rel!r}: {e}",
@@ -6484,21 +6484,22 @@ class Crib:
 
             async def _bulk(batch: list[tuple]) -> None:
                 rp = batch[0][1]
-                DIAG.what(f"{proj}: {rp}")  # this task's generation call
                 by_head = {t[2]: t for t in batch}
                 user = "\n\n".join(f"<<< SECTION: {t[2]} >>>\n{t[3]}" for t in batch)
                 try:
                     async with sem:
-                        data = await agenerate_structured(
-                            gen,
-                            bulk_system,
-                            user,
-                            bulk_schema,
-                            purpose=purpose,
-                            schema_name="emit_terms",
-                            schema_description="Per-section search terms for the document.",
-                            timeout=gen.timeout,
-                        )
+                        with DIAG.labelled(f"{proj}: {rp}"):
+                            data = await agenerate_structured(
+                                gen,
+                                bulk_system,
+                                user,
+                                bulk_schema,
+                                purpose=purpose,
+                                schema_name="emit_terms",
+                                schema_description=(
+                                    "Per-section search terms for the document."),
+                                timeout=gen.timeout,
+                            )
                 except Exception as e:  # noqa: BLE001 — bulk fails → mop-up covers it
                     print(
                         f"[{tag}] bulk ERR {rp} ({len(batch)} sec) — "

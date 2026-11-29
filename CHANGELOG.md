@@ -11,6 +11,31 @@ version has no heading here.
 
 ## [Unreleased]
 
+### Fixed (review of the range since 0.28.0-dev3)
+
+- `crib project delete` no longer goes to the daemon when `--writable` /
+  `$CRIB_WRITABLE`, `--store` / `$CRIB_STORE` or confined mode scopes it to
+  this process: it runs here, where the allowlist and store apply (the
+  daemon path had bypassed the writable allowlist).
+- `crib bundle seed`: item ids are rewritten in the frontmatter only, so the
+  prose arrives byte-identical and the seeded decisions stay current (prose
+  citing an id used to make its dependents stale); `--proposed` touches only
+  the frontmatter; a symlinked `data/` is refused; a seed is capped at 50,000
+  files and 512 MiB; references to items not copied are counted
+  (`dangling_refs`).
+- `crib bundle list` drops the dead `expires` / `max_expires` fields of
+  0.28.0-dev1..dev3 registry entries.
+- The always-on directive regains "a hit marked `tainted` is `design_read`
+  first" and says where the `crib-memory` skill is; a restricted deployment's
+  caveat covers tools named in the skill; the skill names `learning_add`
+  (not a nonexistent `code_append`).
+- `/cribsheet:skill` passes its argument through (`crib skills` defaults to
+  `install`), so `uninstall` and `status` work.
+- A generation call's status label is scoped to the call, so a later
+  unlabelled call never shows a stale file.
+- docs/vector-store.md: an embedded store is one process, so a stdio launcher
+  shares one crib across chats (or uses `shared` mode).
+
 ### Dependencies
 
 - fastmcp >= 4.2.6 (the MCP skills extension, SEP-2640, for moving guidance

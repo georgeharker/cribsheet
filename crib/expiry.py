@@ -1,5 +1,5 @@
-"""Expiry times for transient projects and bundles: parsed once, stored as
-ISO-8601 UTC, compared strictly."""
+"""Expiry times for transient projects: parsed once, stored as ISO-8601 UTC,
+compared strictly; and the daemon's in-memory queue of scheduled deletes."""
 
 from __future__ import annotations
 

@@ -943,3 +943,29 @@ def test_cli_delete_runs_in_the_daemon_when_one_is_up(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "_daemon_is_up", lambda cfg: True)
     assert cli.main(["--no-daemon", "project", "delete", "p", "--yes"]) == 0
     assert ran[-1][0] == "here"
+
+
+@pytest.mark.parametrize("flag", [["--writable", "kept"], ["--store", "STORE"]])
+def test_cli_delete_never_hands_a_scoped_delete_to_the_daemon(monkeypatch, tmp_path, flag):
+    """--writable / --store govern THIS process: with either set, the delete
+    runs here (where the allowlist and store apply), never in the daemon, even
+    when one is up (review of 3ad8369: the allowlist was bypassed)."""
+    from crib import cli
+
+    for v in ("CRIB_CONFIG_DIR", "CRIB_DATA_DIR", "CRIB_INDEX_DIR"):
+        monkeypatch.setenv(v, str(tmp_path / v))
+    for v in ("CRIB_WRITABLE", "CRIB_STORE"):
+        monkeypatch.setenv(v, "x")
+        monkeypatch.delenv(v)
+    if flag[0] == "--store":
+        flag = ["--store", str(tmp_path / "store")]
+    ran: list[str] = []
+    monkeypatch.setattr(cli, "_daemon_sweep_fence", lambda cfg, proj: None)
+    monkeypatch.setattr(cli, "_daemon_is_up", lambda cfg: True)
+    monkeypatch.setattr(cli, "_run_daemon",
+                        lambda a, c, answer=None: ran.append("daemon"))
+    monkeypatch.setattr(cli, "_run_inprocess", lambda a, c: ran.append("here"))
+    from crib import entry
+
+    assert entry.main([*flag, "project", "delete", "p", "--yes"]) == 0
+    assert ran == ["here"]

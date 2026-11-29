@@ -22,6 +22,9 @@ older release, see [migrating-to-duckdb.md](migrating-to-duckdb.md).
 setup: Claude, the plugins and the `crib` CLI all attach to the same daemon. A
 second process that opens the same file in embedded mode gets a clear "store is
 locked" error naming the file.
+So an MCP client or proxy that launches crib over stdio must start **one**
+process for the store and share it across chats (mcp-combiner's default for
+stdio servers), not one per chat; per-chat processes need `shared` mode.
 
 **Use `shared`** when several crib processes need the store at once, for
 example `crib --no-daemon` runs beside a live daemon, or more than one daemon
