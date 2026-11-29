@@ -9,6 +9,98 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.28.0-dev4] - 2026-11-28
+
+### Fixed (review of the range since 0.28.0-dev3)
+
+- `crib project delete` no longer goes to the daemon when `--writable` /
+  `$CRIB_WRITABLE`, `--store` / `$CRIB_STORE` or confined mode scopes it to
+  this process: it runs here, where the allowlist and store apply (the
+  daemon path had bypassed the writable allowlist).
+- `crib bundle seed`: item ids are rewritten in the frontmatter only, so the
+  prose arrives byte-identical and the seeded decisions stay current (prose
+  citing an id used to make its dependents stale); `--proposed` touches only
+  the frontmatter; a symlinked `data/` is refused; a seed is capped at 50,000
+  files and 512 MiB; references to items not copied are counted
+  (`dangling_refs`).
+- `crib bundle list` drops the dead `expires` / `max_expires` fields of
+  0.28.0-dev1..dev3 registry entries.
+- The always-on directive regains "a hit marked `tainted` is `design_read`
+  first" and says where the `crib-memory` skill is; a restricted deployment's
+  caveat covers tools named in the skill; the skill names `learning_add`
+  (not a nonexistent `code_append`).
+- `/cribsheet:skill` passes its argument through (`crib skills` defaults to
+  `install`), so `uninstall` and `status` work.
+- A generation call's status label is scoped to the call, so a later
+  unlabelled call never shows a stale file.
+- docs/vector-store.md: an embedded store is one process, so a stdio launcher
+  shares one crib across chats (or uses `shared` mode).
+
+### Dependencies
+
+- fastmcp >= 4.2.6 (the MCP skills extension, SEP-2640, for moving guidance
+  into skills later). No code changes were needed.
+
+### Added
+
+- **The `crib-memory` skill** (Agent Skills; MCP skills extension,
+  SEP-2640), following mcp-combiner's skills-distribution contract. The
+  detailed guidance moved out of the always-on directive into a skill shipped
+  in the package and served by the server (`skill://crib-memory/SKILL.md`,
+  `_manifest`; `skills/list` on 2026 sessions). The directive
+  (`CLAUDE.md.example` and the plugins' `instructions.txt`) and the server's
+  instructions keep the five cues, the project rule and a pointer to the
+  skill. Standalone install: `crib skills install|uninstall|status [--target
+  claude|agents|all]`, `/cribsheet:skill` (Claude Code) and `/crib skill`
+  (Pi); each copy carries an `.installed-by` marker, and a copy mcp-combiner
+  manages, or one cribsheet didn't install, is never touched. `skill` and
+  `skills` are reserved facet names.
+- `crib bundle seed DIR NAME`: a new, real project seeded from a bundle's
+  project (its overlay by default): its items (all facets, or `--facets`) and
+  symbol records (`--no-symbols` to skip), read as untrusted input (regular
+  files only, no symlinks, size-capped), with fresh item ids rewritten across
+  the copied graph; `--proposed` lands active decisions as `proposed`.
+- Confined mode (`--root`) conforms the store to the declared facets when it
+  opens (the store is a disposable cache; nothing is dropped), so a bundle's
+  routines and agents list without a manual `crib facets sync`.
+- `crib status` shows the next scheduled delete of a transient project
+  (`next del  <project> in 9m58s (<time>; N more scheduled)`, or `none
+  scheduled`) instead of listing the resident sweeper as a running job.
+- `crib status` says what the background work is doing: the describe
+  backlog names the project and file it is on (and how many wait), the
+  keyword/summary catch-up the project and how many notes of how many, and
+  each `generation (...)` row the project and file or note it is for.
+- `crib project delete` with a daemon running hands the delete to the daemon
+  (after you confirm in the terminal, the CLI answers the daemon's own
+  confirmation), so the project leaves its warm state too: watchers, caches,
+  queues, the scheduled-delete queue. No more "restart the daemon" warning.
+  `--no-daemon`, or no daemon up, deletes in-process as before.
+- `crib status` is coloured throughout (on a terminal; `--json` and piped
+  output unchanged): git clean/dirty and ahead/behind, LSP sessions (busy,
+  idle, dead; repo roots linked), the daemon and its log (linked), queues,
+  pending descriptions, a degraded watcher, and the project table, whose
+  zero counts are dimmed so the counts that are there stand out.
+
+### Changed
+
+- **A bundle's lifetime is the caller's, not crib's.** `bundle create`'s
+  `--expires` / `--max-retention`, `crib bundle expire` and the daemon's
+  bundle sweep are gone; whoever runs the sandbox calls `crib bundle delete
+  DIR` when it is done. The trusted side now reads nothing back from a bundle.
+  `bundle list` reports `present` / `missing`.
+  Bundles created by 0.28.0-dev1 to dev3 are no longer deleted on expiry:
+  `crib bundle delete` them when done.
+- **Scheduled deletes of transient projects wait, not poll.** The daemon
+  reads each transient project's expiry from its stub once at start into an
+  in-memory queue, and waits until the soonest (each wait capped at an hour,
+  which only re-reads the queue: the loop's clock stops while a laptop
+  sleeps). The file watcher, which now reports `.cribproject` changes, wakes
+  it to re-read that stub and wait again; a create or rename here does the
+  same. No 5-minute rescan. A due project's stub is re-read from disk before
+  it is deleted, so an extension is honoured; a failed delete is retried an
+  hour later, and a failed pass backs off without stopping the sweeper.
+  Scheduled deletes run only while the daemon's watchers do.
+
 ## [0.28.0-dev3] - 2026-11-23
 
 ### Fixed

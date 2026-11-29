@@ -285,7 +285,7 @@ wheels = [
 
 [[package]]
 name = "cribsheet"
-version = "0.28.0.dev3"
+version = "0.28.0.dev4"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
