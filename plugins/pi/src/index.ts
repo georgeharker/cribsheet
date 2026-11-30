@@ -63,6 +63,8 @@ const CRIB_DIRECTIVE: string = (() => {
     }
 })()
 const DIRECTIVE_MARKER = CRIB_DIRECTIVE.split("\n", 1)[0] ?? ""
+// The section name Pi files the directive under (must match /^[a-z][a-z0-9_-]*$/).
+const PROMPT_SECTION = "cribsheet"
 
 // ── env configuration ──────────────────────────────────────────────
 // The PI_CRIBSHEET_* namespace mirrors the OpenCode plugin's OPENCODE_CRIBSHEET_* and
@@ -197,12 +199,23 @@ export default function cribsheet(pi: ExtensionAPI): void {
     const name = env("PI_CRIBSHEET_NAME") ?? DEFAULT_NAME
     const served = combinerServes(name)
 
-    // ── directive: appended every turn (dup-guarded across turns) ──
+    // ── directive: a named prompt section every turn ──
     pi.on("before_agent_start", (event) => {
         if (!wantInstructions || !CRIB_DIRECTIVE) return
-        if (DIRECTIVE_MARKER && event.systemPrompt.includes(DIRECTIVE_MARKER)) return
         const extra = declaredFacetsSection(resolveCrib, process.env)
         const directive = extra ? `${CRIB_DIRECTIVE}\n\n${extra}` : CRIB_DIRECTIVE
+        // A section where Pi supports it: it doesn't freeze the prompt (a returned
+        // systemPrompt becomes a fixed forced text, so changes later handlers make,
+        // such as mcp-combiner's live skills, would be dropped) and Pi diffs it per
+        // turn. Same approach as pi-mcp-combiner.
+        const opts = event.systemPromptOptions
+        if (opts && opts.forceSystemPrompt === undefined) {
+            opts.sections = { ...(opts.sections ?? {}), [PROMPT_SECTION]: directive }
+            return
+        }
+        // Old Pi, or another extension already forced the prompt: append, without
+        // stacking duplicates across turns (the chained prompt carries forward).
+        if (DIRECTIVE_MARKER && event.systemPrompt.includes(DIRECTIVE_MARKER)) return
         return { systemPrompt: `${event.systemPrompt}\n\n${directive}` }
     })
 

@@ -9,6 +9,18 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Fixed
+
+- **Pi plugin: the directive no longer freezes Pi's system prompt.** It is
+  added as a named prompt section (`cribsheet`, in
+  `systemPromptOptions.sections`), which Pi diffs per turn. Returning a
+  `systemPrompt` made Pi treat the whole prompt as fixed text, so changes
+  that later extensions make (mcp-combiner's live skills in Pi's skills
+  section) were dropped. On an older Pi, or when another extension has
+  already forced the prompt, it appends as before.
+
 ## [0.28.0-dev6] - 2026-11-30
 
 ### Fixed

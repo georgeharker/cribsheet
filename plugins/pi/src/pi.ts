@@ -18,7 +18,15 @@ export type SessionShutdownEvent = {
     reason: SessionShutdownReason
     targetSessionFile?: string
 }
-export type BeforeAgentStartEvent = { systemPrompt: string }
+/** The structured prompt Pi builds from (only the fields we touch are named).
+ *  `sections` are named blocks Pi renders and diffs per turn; a returned
+ *  `systemPrompt` instead becomes `forceSystemPrompt`, fixed text. */
+export type SystemPromptOptions = {
+    sections?: Record<string, string>
+    forceSystemPrompt?: string
+    [key: string]: unknown
+}
+export type BeforeAgentStartEvent = { systemPrompt: string; systemPromptOptions?: SystemPromptOptions }
 export type BeforeAgentStartResult = { systemPrompt?: string } | void
 
 /** Fired after a tool finishes. We read only `toolName` (to spot crib plan mutations). */
