@@ -28,6 +28,13 @@ version has no heading here.
   is not a note; `plan_lookup` before adding, `plan_status` as you go. A test
   now pins them there.
 
+### Changed
+
+- **`CLAUDE.md.example` is now `DIRECTIVE.md`**: the always-on directive
+  every plugin injects (Claude Code, Pi, OpenCode), not a Claude-only file.
+  The plugins' `instructions.txt` copies, `bump-version.sh` and the npm
+  `prepack` steps read the new name.
+
 ## [0.28.0-dev6] - 2026-11-30
 
 ### Fixed

@@ -982,7 +982,7 @@ def instructions(specs: Iterable[FacetSpec] | None = None,
     """The agent-facing section on THIS machine's declared facets (markdown;
     "" without any): what each is (its `about`), its tool family, its shape
     and fields. crib's own facets are described by the hand-written directive
-    (CLAUDE.md.example, shipped in the plugins) and, in detail, by the
+    (DIRECTIVE.md, shipped in the plugins) and, in detail, by the
     crib-memory skill (crib/skills); a declared facet exists only on
     the machines that declare it, so its guidance is generated where it runs:
     appended to the MCP server's instructions, and printed by `crib facets

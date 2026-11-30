@@ -51,7 +51,7 @@ type LogFn = (level: "info" | "warn" | "error", message: string) => void
 
 // ── the reach-for-crib directive ───────────────────────────────────
 // Appended to the system prompt so the agent reaches for crib's tools. Canonical
-// source: CLAUDE.md.example at the repo root; a release-time `prepack` copies it to this
+// source: DIRECTIVE.md at the repo root; a release-time `prepack` copies it to this
 // package's root as instructions.txt (see package.json). A dev/unbuilt run without the
 // copy falls back to empty and simply injects nothing.
 const CRIB_DIRECTIVE: string = (() => {

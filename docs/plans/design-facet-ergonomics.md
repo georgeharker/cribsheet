@@ -90,7 +90,7 @@ DESIGN §5 precedent: a tool's description doubles as its usage instruction
     plain **note** dep never blocks (reference, not gate); plan deps block
     until done/verified as today.
 11. **Instructions route through the facet only**: rule 4 in
-    CLAUDE.md.example (and the condensed global bullet) mention
+    DIRECTIVE.md (and the condensed global bullet) mention
     design_read/design_edit/design_lookup — `note_*` disappears from the
     design workflow entirely. Update docs/surface.md.
 

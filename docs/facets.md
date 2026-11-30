@@ -351,7 +351,7 @@ the instructions it gets at the start of a session.
   the moment an agent is choosing: what one of these items is, and when it
   belongs here rather than in a note.
 - **Session instructions.** crib's own facets are covered by the directive
-  the plugins ship (`CLAUDE.md.example`). Your facets exist only on the
+  the plugins ship (`DIRECTIVE.md`). Your facets exist only on the
   machines that declare them, so their section is generated where they run:
   `crib facets instructions` prints it (each facet's tools, `about`, shape and
   fields; nothing if you declare none). The MCP server appends it to its own

@@ -149,9 +149,10 @@ It's a **global toggle, not per-session**, and it converges both ways: setting i
 removes crib's registration, unsetting it restores it. A change lands in the *next*
 session. Details: [docs/plugin-mcp-registration.md](docs/plugin-mcp-registration.md).
 
-Prefer to wire it by hand? Copy [`CLAUDE.md.example`](CLAUDE.md.example) into your
-global `$CLAUDE_CONFIG_DIR/CLAUDE.md` — that one-line directive is what keeps the
-habit in context (tool descriptions alone load too late to form it).
+Prefer to wire it by hand? Copy [`DIRECTIVE.md`](DIRECTIVE.md) (the always-on
+directive every plugin injects) into your global `$CLAUDE_CONFIG_DIR/CLAUDE.md`,
+or your client's equivalent: it is what keeps the habit in context (tool
+descriptions alone load too late to form it).
 
 The directive is short: it names the cues. The detail behind them (verb tables,
 decision deps and taint, the plan facet, importing a doc) is the **`crib-memory`

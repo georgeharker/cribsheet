@@ -68,7 +68,7 @@ def test_skills_list_on_a_modern_session(mcp) -> None:
 def test_the_always_on_parts_are_short_and_point_at_the_skill(mcp) -> None:
     """The cues stay always-on (directive + server instructions); the detail
     moved to the skill, which carries what the directive used to."""
-    directive = (ROOT / "CLAUDE.md.example").read_text()
+    directive = (ROOT / "DIRECTIVE.md").read_text()
     assert len(directive) < 4000 and SKILL in directive
     for cue in ("code_lookup", "note_lookup", "design_add", "plan_add", "project="):
         assert cue in directive, cue

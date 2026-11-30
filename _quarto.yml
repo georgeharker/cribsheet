@@ -7,7 +7,7 @@ project:
     - CHANGELOG.md
     - docs/*.md
     # Repo-only documents — excluded from the published site:
-    # (todos.md and CLAUDE.md.example are top-level, and docs/ideas/ holds
+    # (todos.md and DIRECTIVE.md are top-level, and docs/ideas/ holds
     # unimplemented design ideas; all sit outside the docs/*.md glob, so they
     # never render.)
 

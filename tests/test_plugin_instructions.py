@@ -1,4 +1,4 @@
-"""The plugin instructions are COPIES of CLAUDE.md.example, never symlinks —
+"""The plugin instructions are COPIES of DIRECTIVE.md, never symlinks —
 and never drifted ones.
 
 Why the copy rule is load-bearing (mcp-companion 0.10.x): marketplace installs
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "CLAUDE.md.example"
+EXAMPLE = ROOT / "DIRECTIVE.md"
 PLUGINS = ("claude", "opencode", "pi")
 
 
@@ -31,10 +31,10 @@ def test_instructions_txt_is_a_drift_free_copy(plugin: str) -> None:
     # regular file, NOT a symlink: pack/instal copies may not preserve them
     assert not path.is_symlink(), (
         f"{plugin}/instructions.txt is a SYMLINK — pack/instal copies may arrive "
-        "dangling; keep it a regular copy of CLAUDE.md.example"
+        "dangling; keep it a regular copy of DIRECTIVE.md"
     )
     assert path.read_text(encoding="utf-8") == EXAMPLE.read_text(encoding="utf-8"), (
-        f"{plugin}/instructions.txt drifted from CLAUDE.md.example — re-sync it "
+        f"{plugin}/instructions.txt drifted from DIRECTIVE.md — re-sync it "
         "(scripts/bump-version.sh does this on every release; sync it now to land "
         "the edit between releases)"
     )

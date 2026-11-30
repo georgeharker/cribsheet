@@ -84,7 +84,7 @@ const DEFAULT_GRACE = "1h"
 // ── the reach-for-crib directive ───────────────────────────────────
 // Appended to the system prompt so the agent reaches for crib's tools (the analogue
 // of the Claude Code plugin's SessionStart additionalContext). Canonical source:
-// CLAUDE.md.example at the repo root (plugins/claude/instructions.txt symlinks it). A
+// DIRECTIVE.md at the repo root (each plugin ships a real copy, instructions.txt). A
 // release-time `prepack` copies that file to this package's root as instructions.txt
 // (see package.json `prepack`/`files`); we read the copy ONCE here so the published
 // npm package is self-contained without duplicating the text in source. A dev/unbuilt
