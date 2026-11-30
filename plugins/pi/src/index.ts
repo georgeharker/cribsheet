@@ -40,6 +40,11 @@ import { installCribPlanSource } from "./plan-source.js"
 import { resolveSharedserver } from "./sharedserver-resolve.js"
 
 const DEFAULT_PORT = 7732
+// The cribsheet PyPI release this plugin runs when no crib is on PATH
+// (`uvx --from cribsheet@<v> crib`): the plugin's own version, kept in step by
+// scripts/bump-version.sh (sync_pin), so the server and the crib-memory skill
+// match the plugin, as the Claude plugin's bin/crib already does.
+const CRIBSHEET_TOOL_VERSION = "0.28.0-dev7"
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_NAME = "cribsheet"
 const DEFAULT_GRACE = "1h"
@@ -138,13 +143,19 @@ function declaredFacetsSection(
 
 /** Resolve how to invoke crib: env command → `crib` on PATH → `uv run --project
  *  <checkout> crib`. Returns the base command; callers append their own args. */
-function resolveCrib(): Command | undefined {
+function resolveCrib(fetch = true): Command | undefined {
     const command = env("PI_CRIBSHEET_COMMAND")
     if (command) return { cmd: command, args: splitArgs(env("PI_CRIBSHEET_ARGS")) }
     if (onPath("crib")) return { cmd: "crib", args: [] }
     const checkout = env("PI_CRIBSHEET_CHECKOUT")
     if (checkout && existsSync(checkout) && onPath("uv")) {
         return { cmd: "uv", args: ["run", "--project", checkout, "crib"] }
+    }
+    // Nothing installed: the pinned release through uvx (cached after one
+    // fetch). Not for a per-turn helper that must never wait on a download
+    // (`fetch = false`: the declared-facets section).
+    if (fetch && onPath("uvx")) {
+        return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib"] }
     }
     return undefined
 }
@@ -202,7 +213,7 @@ export default function cribsheet(pi: ExtensionAPI): void {
     // ── directive: a named prompt section every turn ──
     pi.on("before_agent_start", (event) => {
         if (!wantInstructions || !CRIB_DIRECTIVE) return
-        const extra = declaredFacetsSection(resolveCrib, process.env)
+        const extra = declaredFacetsSection(() => resolveCrib(false), process.env)
         const directive = extra ? `${CRIB_DIRECTIVE}\n\n${extra}` : CRIB_DIRECTIVE
         // A section where Pi supports it: it doesn't freeze the prompt (a returned
         // systemPrompt becomes a fixed forced text, so changes later handlers make,

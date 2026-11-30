@@ -85,7 +85,7 @@ With options (all optional — defaults shown):
 | `name` | `"cribsheet"` | sharedserver instance name |
 | `gracePeriod` | `"1h"` | sharedserver grace period |
 | `logFile` | — | capture crib output (`sharedserver --log-file`) |
-| `crib` | `crib` on PATH | override the crib command (`$OPENCODE_CRIBSHEET_COMMAND`) |
+| `crib` | `crib` on PATH, else the checkout, else `uvx --from cribsheet@<this plugin's version> crib` | override the crib command (`$OPENCODE_CRIBSHEET_COMMAND`) |
 | `checkout` | — | cribsheet checkout for `uv run --project` (`$OPENCODE_CRIBSHEET_CHECKOUT`) |
 | `port` | `7732` | HTTP port crib serves on |
 | `host` | `127.0.0.1` | HTTP host crib binds |

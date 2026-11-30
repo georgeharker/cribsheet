@@ -93,6 +93,10 @@ _emit() {
     fi
   fi
 }
+# Emitted on EVERY exit path, including an unexpected `set -e` abort part way
+# through: a trap, not a call at the end, so an error in registration or warm-up
+# never costs the session its directive (same as svg-mcp's hook).
+trap _emit EXIT
 
 _truthy() {
   case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
@@ -230,4 +234,3 @@ sys.exit(2)
   fi
 fi
 
-_emit

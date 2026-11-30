@@ -2439,3 +2439,29 @@ def test_a_declared_graph_facet_conforms_and_has_a_cli(tmp_path):
     assert "incident check" not in out["rows"]  # it doesn't report taint
     assert out["parsed"] == "later"
     assert out["status"] == "open"
+
+
+def test_the_claude_hook_emits_its_directive_even_when_it_aborts(tmp_path):
+    """The hook emits from `trap _emit EXIT`, so an unexpected `set -e` abort
+    part way through (registration, warm-up) still hands the session its
+    directive, exactly once (synced with svg-mcp's hook)."""
+    import json as _json
+    import re
+
+    hook = (Path(__file__).resolve().parent.parent / "plugins" / "claude" / "hooks"
+            / "session-start.sh").read_text()
+    assert re.search(r"^trap _emit EXIT$", hook, re.M)
+    assert not re.search(r"^_emit$", hook, re.M)  # no second, tail-call emit
+    plug = tmp_path / "plugin"
+    plug.mkdir()
+    (plug / "instructions.txt").write_text("# Memory (cribsheet)\nthe directive\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("CRIB_BIN", "CRIBSHEET_DEV")}
+    env["PATH"] = "/usr/bin:/bin"
+    env["CRIB_FACETS_FILE"] = str(tmp_path / "none.toml")
+    script = (f'set -euo pipefail\ndir={str(plug)!r}\n_warnings=""\n{_hook_functions()}'
+              "trap _emit EXIT\nfalse\necho NOT-REACHED\n")
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env,
+                       timeout=60)
+    assert r.returncode != 0 and "NOT-REACHED" not in r.stdout
+    out = _json.loads(r.stdout)  # exactly one JSON object
+    assert out["hookSpecificOutput"]["additionalContext"] == "# Memory (cribsheet)\nthe directive"

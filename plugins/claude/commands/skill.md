@@ -1,6 +1,6 @@
 ---
 description: Install, update, remove or check cribsheet's crib-memory skill for Claude Code
-argument-hint: "[install|uninstall|status]"
+argument-hint: "[install|uninstall|status] [--target claude|agents|all]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/bin/crib-skills:*)
 ---
 

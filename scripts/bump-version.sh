@@ -288,9 +288,32 @@ for i in "${!MANIFESTS[@]}"; do
   LOCKS+=("$lock"); echo "  synced $(basename "$lock") ($pname -> $unew)"
 done
 
+# Version pins in source the manifests don't cover: the Pi and OpenCode
+# plugins' CRIBSHEET_TOOL_VERSION (the release they uvx when no crib is
+# installed). Same helper as svg-mcp's bump-version.sh, TS pins only.
+PINS_AND_STRINGS=()
+sync_pin() { # $1=file $2=label — replaces the pin's version with the new one
+  local f="$1" label="$2"
+  [ -f "$f" ] || return 0
+  python3 - "$f" "$new" <<'PY'
+import re, sys
+path, new = sys.argv[1:3]
+src = open(path).read()
+out, n = re.subn(r'const CRIBSHEET_TOOL_VERSION *= *"[^"]+"',
+                 f'const CRIBSHEET_TOOL_VERSION = "{new}"', src, count=1)
+if n != 1:
+    sys.exit(f"error: CRIBSHEET_TOOL_VERSION not matched in {path}")
+open(path, "w").write(out)
+PY
+  PINS_AND_STRINGS+=("$f")
+  echo "  synced ${f#"$ROOT"/} ($label -> $new)"
+}
+sync_pin "$ROOT/plugins/pi/src/index.ts" "CRIBSHEET_TOOL_VERSION"
+sync_pin "$ROOT/plugins/opencode/src/index.ts" "CRIBSHEET_TOOL_VERSION"
+
 [ "$do_commit" = 0 ] && { echo "files updated; skipped commit (--no-commit)"; exit 0; }
 
-git -C "$ROOT" add "${MANIFESTS[@]}" ${LOCKS+"${LOCKS[@]}"} ${INSTRS+"${INSTRS[@]}"}
+git -C "$ROOT" add "${MANIFESTS[@]}" ${LOCKS+"${LOCKS[@]}"} ${INSTRS+"${INSTRS[@]}"} ${PINS_AND_STRINGS+"${PINS_AND_STRINGS[@]}"}
 git -C "$ROOT" commit -m "release: $TAG — lockstep version across all manifests"
 echo "committed."
 

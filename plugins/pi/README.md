@@ -60,7 +60,7 @@ Build-free live dev: `pi -e ./plugins/pi/src/index.ts`.
 |----------|---------|--------|
 | `PI_CRIBSHEET_PORT` | `7732` | HTTP port crib serves on. |
 | `PI_CRIBSHEET_HOST` | `127.0.0.1` | HTTP host crib binds. |
-| `PI_CRIBSHEET_COMMAND` / `_ARGS` | *(auto: `crib` on PATH)* | Override the crib invocation. |
+| `PI_CRIBSHEET_COMMAND` / `_ARGS` | *(auto: `crib` on PATH, else the checkout, else `uvx --from cribsheet@<this plugin's version> crib`)* | Override the crib invocation. |
 | `PI_CRIBSHEET_CHECKOUT` | — | Checkout for `uv run --project <checkout> crib`. |
 | `PI_CRIBSHEET_NAME` | `cribsheet` | `sharedserver` instance name. |
 | `PI_CRIBSHEET_GRACE` | `1h` | `sharedserver` grace period. |

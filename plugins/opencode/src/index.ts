@@ -77,6 +77,11 @@ type ToastFn = (variant: "success" | "warning" | "error", message: string) => vo
 type OcClient = Parameters<Plugin>[0]["client"]
 
 const DEFAULT_PORT = 7732
+// The cribsheet PyPI release this plugin runs when no crib is on PATH
+// (`uvx --from cribsheet@<v> crib`): the plugin's own version, kept in step by
+// scripts/bump-version.sh (sync_pin), so the server and the crib-memory skill
+// match the plugin, as the Claude plugin's bin/crib already does.
+const CRIBSHEET_TOOL_VERSION = "0.28.0-dev7"
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_NAME = "cribsheet"
 const DEFAULT_GRACE = "1h"
@@ -206,7 +211,7 @@ function declaredFacetsSection(
 
 /** Resolve how to invoke crib: explicit option → env command → `crib` on PATH →
  *  `uv run --project <checkout> crib`. */
-function resolveCrib(opts: Options, env: NodeJS.ProcessEnv): Command | undefined {
+function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Command | undefined {
     const extra = opts.args ?? []
     if (opts.crib) return { cmd: opts.crib, args: extra }
     if (env.OPENCODE_CRIBSHEET_COMMAND) {
@@ -219,6 +224,12 @@ function resolveCrib(opts: Options, env: NodeJS.ProcessEnv): Command | undefined
     const checkout = opts.checkout ?? env.OPENCODE_CRIBSHEET_CHECKOUT
     if (checkout && onPath("uv", env)) {
         return { cmd: "uv", args: ["run", "--project", checkout, "crib", ...extra] }
+    }
+    // Nothing installed: the pinned release through uvx (cached after one
+    // fetch). Not for the declared-facets section, which must never wait on a
+    // download (`fetch = false`).
+    if (fetch && onPath("uvx", env)) {
+        return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", ...extra] }
     }
     return undefined
 }
@@ -415,7 +426,7 @@ const CribsheetPlugin: Plugin = async ({ client }, options) => {
     const systemHook = async (_input: unknown, output: { system: string[] }) => {
         if (!wantInstructions || !CRIB_DIRECTIVE) return
         // the serve args (opts.args) are the backend's, not the CLI's
-        const extra = declaredFacetsSection(() => resolveCrib({ ...opts, args: [] }, env), env)
+        const extra = declaredFacetsSection(() => resolveCrib({ ...opts, args: [] }, env, false), env)
         output.system.push(extra ? `${CRIB_DIRECTIVE}\n\n${extra}` : CRIB_DIRECTIVE)
     }
 

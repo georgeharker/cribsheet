@@ -38,3 +38,33 @@ def test_instructions_txt_is_a_drift_free_copy(plugin: str) -> None:
         "(scripts/bump-version.sh does this on every release; sync it now to land "
         "the edit between releases)"
     )
+
+
+def _pyproject_version() -> str:
+    import tomllib
+
+    return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+
+
+@pytest.mark.parametrize("plugin", ("opencode", "pi"))
+def test_the_plugins_uvx_pin_is_the_release_version(plugin: str) -> None:
+    """Pi and OpenCode uvx `cribsheet@<CRIBSHEET_TOOL_VERSION>` when no crib is
+    installed; bump-version.sh keeps the pin equal to the release (sync_pin),
+    so the server and the crib-memory skill match the plugin."""
+    import re
+
+    src = (ROOT / "plugins" / plugin / "src" / "index.ts").read_text()
+    pins = re.findall(r'const CRIBSHEET_TOOL_VERSION *= *"([^"]+)"', src)
+    assert pins == [_pyproject_version()], pins
+
+
+def test_version_line_is_what_the_launchers_parse(capsys) -> None:
+    """bin/crib (and the svg-mcp launcher pattern) reads `crib --version` with
+    awk '{print $NF}': the last field must be the version alone."""
+    from crib import cli
+
+    with pytest.raises(SystemExit) as done:
+        cli.main(["--version"])
+    assert done.value.code == 0
+    line = capsys.readouterr().out.strip()
+    assert line.startswith("crib ") and len(line.split()) == 2, line
