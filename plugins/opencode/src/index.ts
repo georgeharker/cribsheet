@@ -79,8 +79,9 @@ type OcClient = Parameters<Plugin>[0]["client"]
 const DEFAULT_PORT = 7732
 // The cribsheet PyPI release this plugin runs when no crib is on PATH
 // (`uvx --from cribsheet@<v> crib`): the plugin's own version, kept in step by
-// scripts/bump-version.sh (sync_pin), so the server and the crib-memory skill
-// match the plugin, as the Claude plugin's bin/crib already does.
+// scripts/bump-version.sh (sync_pin), so the server matches the plugin, as
+// the Claude plugin's bin/crib already does. (The /crib command template
+// still runs a `crib` on PATH.)
 const CRIBSHEET_TOOL_VERSION = "0.28.0-dev7"
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_NAME = "cribsheet"
