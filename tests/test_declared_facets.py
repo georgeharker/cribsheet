@@ -1620,7 +1620,8 @@ def _hook_functions() -> str:
     hook = (Path(__file__).resolve().parent.parent / "plugins" / "claude" / "hooks"
             / "session-start.sh")
     return "".join(m.group(0) for m in re.finditer(
-        r"^(warn|_declared_facets|_emit|_on_exit)\(\) \{.*?^\}\n", hook.read_text(), re.S | re.M))
+        r"^(warn|_bounded|_version_ge|_declared_facets|_emit|_on_exit)\(\) \{.*?^\}\n",
+        hook.read_text(), re.S | re.M))
 
 
 def _run_hook(tmp_path: Path, crib_body: str | None, *, facets: bool = True,
@@ -2491,3 +2492,37 @@ def test_the_claude_hook_exits_0_without_a_warning_on_success(tmp_path):
     out = _json.loads(r.stdout)
     assert r.returncode == 0 and "systemMessage" not in out
 
+
+@pytest.mark.parametrize(
+    ("have", "used"),
+    [
+        ("crib 0.28.0-dev9", True),
+        ("crib 9.0.0", True),
+        ("crib 0.27.0", False),
+        ("nonsense", False),
+    ],
+)
+def test_the_claude_hook_skips_a_crib_older_than_the_plugin(tmp_path, have, used):
+    """A crib on PATH counts for the facets section only if its --version is at
+    least the plugin's (the rule every cribsheet and svg-mcp plugin shares)."""
+    plug = tmp_path / "plugin" / ".claude-plugin"
+    plug.mkdir(parents=True)
+    (plug / "plugin.json").write_text('{"name": "cribsheet", "version": "0.28.0-dev9"}')
+    body = (
+        f'[ "$1" = --version ] && {{ echo "{have}"; exit 0; }}\n'
+        "printf '### Declared facets on this machine\\n- routines\\n'\n"
+    )
+    ctx, _ = _run_hook(tmp_path, body, via="path")
+    assert ("### Declared facets" in ctx) is used
+
+
+def test_a_hung_version_probe_is_cut_off(tmp_path):
+    """The version check is bounded like the facets call: a crib whose
+    --version hangs costs at most its cutoff, and adds no section."""
+    plug = tmp_path / "plugin" / ".claude-plugin"
+    plug.mkdir(parents=True)
+    (plug / "plugin.json").write_text('{"name": "cribsheet", "version": "0.28.0-dev9"}')
+    ctx, took = _run_hook(
+        tmp_path, '[ "$1" = --version ] && sleep 30\necho never\n', via="path"
+    )
+    assert took < 15 and "Declared facets" not in ctx

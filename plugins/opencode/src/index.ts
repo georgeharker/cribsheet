@@ -169,25 +169,31 @@ function onPath(cmd: string, env: NodeJS.ProcessEnv): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env }).status === 0
 }
 
-/** Is the `crib` on PATH at least the version this plugin ships against? The
- *  same rule as the Claude plugin's bin/crib: the dotted-numeric prefix of
- *  `crib --version`'s last field (0.28.0-dev8 -> 0.28.0) against the pin's.
- *  Unreadable counts as current, so a working crib is never discarded. */
-let pathCribCurrent: boolean | undefined
-function pathCribIsCurrent(env: NodeJS.ProcessEnv): boolean {
-    if (pathCribCurrent !== undefined) return pathCribCurrent
-    const r = spawnSync("crib", ["--version"], { env, encoding: "utf8", timeout: 5000 })
-    const have = (r.stdout ?? "").trim().split(/\s+/).pop() ?? ""
-    const nums = (v: string) => v.match(/^\d+(?:\.\d+)*/)?.[0].split(".").map(Number)
-    const a = nums(have)
-    const b = nums(CRIBSHEET_TOOL_VERSION) ?? []
-    if (!a) return (pathCribCurrent = true)  // unreadable: keep the working crib
+/** The dotted-numeric prefix of a version, at most three parts
+ *  (0.28.0-dev9 -> [0, 28, 0]). Kept in diff with svg-mcp's plugins. */
+function numericPrefix(version: string): number[] {
+    const head = version.match(/^[0-9.]*/)?.[0] ?? ""
+    return head.split(".").slice(0, 3).map((part) => Number.parseInt(part, 10) || 0)
+}
+
+/** True when `have`'s dotted-numeric prefix is >= `want`'s. */
+function versionGe(have: string, want: string): boolean {
+    const a = numericPrefix(have)
+    const b = numericPrefix(want)
     for (let i = 0; i < 3; i++) {
         const x = a[i] ?? 0
         const y = b[i] ?? 0
-        if (x !== y) return (pathCribCurrent = x > y)
+        if (x !== y) return x > y
     }
-    return (pathCribCurrent = true)
+    return true
+}
+
+/** True when a `crib` on PATH reports at least `want` (any version when `want` is empty). */
+function installedNewEnough(want: string, env: NodeJS.ProcessEnv): boolean {
+    const r = spawnSync("crib", ["--version"], { stdio: "pipe", env: env, encoding: "utf8" })
+    if (r.error || r.status !== 0) return false
+    const have = (r.stdout ?? "").trim().split(/\s+/).pop() ?? ""
+    return !want || (have !== "" && versionGe(have, want))
 }
 
 // ── crib command resolution (mirrors the CC hook: `crib` on PATH) ──
@@ -231,8 +237,12 @@ function declaredFacetsSection(
     return declaredFacets
 }
 
-/** Resolve how to invoke crib: explicit option → env command → `crib` on PATH →
- *  `uv run --project <checkout> crib`. */
+/** Resolve how to invoke crib, by the rule every plugin in cribsheet and
+ *  svg-mcp follows (George, 2026-11-30): an explicit override (the `crib`
+ *  option, the env command, then a checkout) → a `crib` on PATH ONLY if its
+ *  --version is at least this plugin's pin → (with `fetch`) the pinned
+ *  `uvx --from cribsheet@<pin> crib`. The same rule as the Claude plugin's
+ *  bin/crib. */
 function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Command | undefined {
     const extra = opts.args ?? []
     if (opts.crib) return { cmd: opts.crib, args: extra }
@@ -242,15 +252,13 @@ function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Comma
             args: [...splitArgs(env.OPENCODE_CRIBSHEET_ARGS), ...extra],
         }
     }
-    // A crib on PATH wins, unless it is older than this plugin and the pinned
-    // one can be fetched (then the server would lag the plugin).
-    if (onPath("crib", env) && (!fetch || pathCribIsCurrent(env) || !onPath("uvx", env))) {
-        return { cmd: "crib", args: extra }
-    }
     const checkout = opts.checkout ?? env.OPENCODE_CRIBSHEET_CHECKOUT
     if (checkout && onPath("uv", env)) {
         return { cmd: "uv", args: ["run", "--project", checkout, "crib", ...extra] }
     }
+    // An installed crib older than the plugin is skipped, even when nothing else
+    // may run (fetch = false): an old crib would lag the plugin's server and facets.
+    if (installedNewEnough(CRIBSHEET_TOOL_VERSION, env)) return { cmd: "crib", args: extra }
     // Nothing installed: the pinned release through uvx (cached after one
     // fetch). Not for the declared-facets section, which must never wait on a
     // download (`fetch = false`).

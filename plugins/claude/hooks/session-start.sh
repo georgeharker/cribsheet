@@ -45,22 +45,55 @@ warn() {
 # download when that crib is older than the plugin); capped at 5 s (macOS has no
 # timeout(1)). An older crib without the subcommand prints nothing. The MCP
 # server's own instructions carry the same section.
-_declared_facets() {
-  local ff="${CRIB_FACETS_FILE:-${CRIB_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/crib}/facets.toml}"
-  [[ -f "$ff" ]] || return 0
-  local c="${CRIB_BIN:-}"
-  [[ -n "$c" && -x "$c" ]] || c="$(command -v crib 2>/dev/null || true)"
-  [[ -n "$c" && -x "$c" ]] || return 0
-  [[ "$c" -ef "$dir/bin/crib" ]] && return 0  # ourselves: that is the uvx path
-  local out pid killer
-  out="$(mktemp "${TMPDIR:-/tmp}/crib-facets.XXXXXX")" || return 0
-  "$c" facets instructions >"$out" 2>/dev/null &
+# Run "$@" for at most $1 seconds; its stdout only if it finished and succeeded
+# (a hung crib must never hold up the session start).
+_bounded() {
+  local secs="$1" out pid killer
+  shift
+  out="$(mktemp "${TMPDIR:-/tmp}/crib-hook.XXXXXX")" || return 0
+  "$@" >"$out" 2>/dev/null &
   pid=$!
-  ( sleep 5; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   killer=$!
   if wait "$pid" 2>/dev/null; then cat "$out"; fi
   kill "$killer" 2>/dev/null || true
   rm -f "$out"
+}
+
+# Is version $1 at least $2 (dotted-numeric prefix; an empty $2 accepts any)?
+# The rule every cribsheet and svg-mcp plugin shares (bin/crib's _version_ge).
+_version_ge() {
+  [[ -n "$2" ]] || return 0
+  local a b i x y
+  local IFS=.
+  read -r -a a <<<"${1%%[!0-9.]*}"
+  read -r -a b <<<"${2%%[!0-9.]*}"
+  for i in 0 1 2; do
+    x="${a[i]:-0}"; y="${b[i]:-0}"
+    ((10#${x:-0} > 10#${y:-0})) && return 0
+    ((10#${x:-0} < 10#${y:-0})) && return 1
+  done
+  return 0
+}
+
+_declared_facets() {
+  local ff="${CRIB_FACETS_FILE:-${CRIB_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/crib}/facets.toml}"
+  [[ -f "$ff" ]] || return 0
+  local c="${CRIB_BIN:-}" want="" have=""
+  if [[ -z "$c" || ! -x "$c" ]]; then
+    c="$(command -v crib 2>/dev/null || true)"
+    [[ -n "$c" && -x "$c" ]] || return 0
+    # a crib on PATH counts only if it is at least this plugin's version (an
+    # override, $CRIB_BIN, is taken as given)
+    want="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+      "$dir/.claude-plugin/plugin.json" 2>/dev/null | head -1)"
+    if [[ -n "$want" ]]; then
+      have="$(_bounded 5 "$c" --version | awk '{print $NF}')" || true
+      { [[ -n "$have" ]] && _version_ge "$have" "$want"; } || return 0
+    fi
+  fi
+  [[ "$c" -ef "$dir/bin/crib" ]] && return 0  # ourselves: that is the uvx path
+  _bounded 5 "$c" facets instructions
 }
 
 _emit() {

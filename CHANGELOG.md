@@ -9,6 +9,19 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Changed
+
+- **One rule for finding crib, in every plugin** (Claude, Pi, OpenCode, and
+  svg-mcp's too): an explicit override first (`PI_`/`OPENCODE_CRIBSHEET_COMMAND`,
+  then a checkout); then a `crib` on PATH only if its `--version` is at least
+  the plugin's own version; then the pinned `uvx --from cribsheet@<version>
+  crib`. Pi and OpenCode used to take a `crib` on PATH of any version, and
+  ahead of a configured checkout. A `crib` older than the plugin is skipped
+  for the declared-facets lookup too, in the Claude hook as well; that
+  version check is time-limited like the lookup itself.
+
 ## [0.28.0-dev9] - 2026-11-30
 
 ### Fixed
