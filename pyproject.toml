@@ -21,7 +21,12 @@ dependencies = [
     # search, core only, no extension). 2.x: the Python API broke at 2.0
     # (relations lost fetchone), so stay on one major.
     "duckdb>=2.0,<3",
-    "fastembed>=0.3",
+    # fastembed (ONNX: the default reranker and the fe: embedders) needs
+    # onnxruntime, which has no Python 3.15 wheels yet: skipped there, where
+    # the reranker falls back to sentence-transformers' CrossEncoder (the [st]
+    # extra) and m2v: embeds with no runtime at all. Lift the marker once
+    # onnxruntime ships cp315.
+    "fastembed>=0.3; python_version < '3.15'",
     # Explicit, though duckdb and fastembed both pull it in: retrieval does its
     # cosines as one `M @ q` against a float32 matrix (crib/codestore.py
     # `dense_matrix`, crib/retrieve.py `SummaryVectorCache._matrix`), so numpy is a
@@ -60,6 +65,9 @@ dependencies = [
 #   Pi / CPU    : CPU index (no CUDA)  -> pip install torch --index-url \
 #                                         https://download.pytorch.org/whl/cpu
 st = ["sentence-transformers>=2.2"]
+# model2vec static embeddings (m2v:<model>): numpy + tokenizers, no torch, no
+# onnxruntime, wheels for every Python crib supports (3.15 included).
+m2v = ["model2vec>=0.11"]
 
 [dependency-groups]
 # Test tooling only. The suite drives asyncio through `asyncio.run()` rather than

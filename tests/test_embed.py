@@ -10,7 +10,10 @@ from crib.embed import (
 
 def test_bge_en_gets_query_instruction_by_default():
     cfg = EmbedConfig(model="st:BAAI/bge-small-en-v1.5")
-    assert _resolve_query_prefix(cfg, "BAAI/bge-small-en-v1.5") == _BGE_EN_QUERY_INSTRUCTION
+    assert (
+        _resolve_query_prefix(cfg, "BAAI/bge-small-en-v1.5")
+        == _BGE_EN_QUERY_INSTRUCTION
+    )
 
 
 def test_explicit_empty_prefix_disables_instruction():
@@ -27,7 +30,9 @@ def test_non_bge_models_get_no_instruction():
     cfg = EmbedConfig(model="fe:intfloat/e5-small")
     assert _resolve_query_prefix(cfg, "intfloat/e5-small") == ""
     # multilingual bge-m3 doesn't use the English s2p instruction
-    assert _resolve_query_prefix(EmbedConfig(model="fe:BAAI/bge-m3"), "BAAI/bge-m3") == ""
+    assert (
+        _resolve_query_prefix(EmbedConfig(model="fe:BAAI/bge-m3"), "BAAI/bge-m3") == ""
+    )
 
 
 def test_hash_embedder_query_is_symmetric():
@@ -37,18 +42,24 @@ def test_hash_embedder_query_is_symmetric():
 
 # ── The hash fallback must not silently answer over real-model vectors ────────
 
+
 def _uninstalled(monkeypatch):
     """Make every real backend look uninstalled (the ImportError path)."""
     import crib.embed as e
+
     for name in ("SentenceTransformerEmbedder", "FastEmbedEmbedder"):
-        monkeypatch.setattr(e, name, lambda *a, **k: (_ for _ in ()).throw(
-            ImportError("no backend here")))
+        monkeypatch.setattr(
+            e,
+            name,
+            lambda *a, **k: (_ for _ in ()).throw(ImportError("no backend here")),
+        )
 
 
 def test_hash_fallback_still_applies_to_an_empty_store(monkeypatch):
     import pytest
 
     from crib.embed import build_embedder
+
     _uninstalled(monkeypatch)
     cfg = EmbedConfig(model="fe:BAAI/bge-small-en-v1.5")
     # nothing stored yet → degrade (a missing optional dep can't brick the server)
@@ -59,3 +70,41 @@ def test_hash_fallback_still_applies_to_an_empty_store(monkeypatch):
     # meaningless dot product, at full confidence, with nothing saying so.
     with pytest.raises(RuntimeError, match="not installed"):
         build_embedder(cfg, stored_dim=384)
+
+
+def test_m2v_embeds_with_model2vec_normalised(monkeypatch):
+    """m2v:<model> builds a model2vec StaticModel (a stand-in here: no download)."""
+    import sys
+    import types
+
+    from crib.embed import build_embedder
+
+    class FakeStatic:
+        name = ""
+
+        @classmethod
+        def from_pretrained(cls, name):
+            inst = cls()
+            inst.name = name
+            return inst
+
+        def encode(self, texts):
+            return [[3.0, 4.0] for _ in texts]
+
+    monkeypatch.setitem(
+        sys.modules, "model2vec", types.SimpleNamespace(StaticModel=FakeStatic)
+    )
+    e = build_embedder(EmbedConfig(model="m2v:minishlab/potion-base-8M"))
+    assert e.model_id == "m2v:minishlab/potion-base-8M" and e.dim == 2
+    assert e.embed(["x"]) == [[0.6, 0.8]]
+
+
+def test_a_missing_backend_names_its_own_install(monkeypatch, capsys):
+    import sys
+
+    from crib.embed import HashEmbedder, build_embedder
+
+    monkeypatch.setitem(sys.modules, "model2vec", None)
+    e = build_embedder(EmbedConfig(model="m2v:minishlab/potion-base-8M"))
+    assert isinstance(e, HashEmbedder)
+    assert "cribsheet[m2v]" in capsys.readouterr().err

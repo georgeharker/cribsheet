@@ -132,3 +132,63 @@ def test_rerank_degrades_when_model_unavailable(crib):
     crib._reranker = _Boom()
     hits = crib.lookup("alpha", project="p", rerank=True)      # must not raise
     assert hits and hits[0].relpath.startswith("a")
+
+
+# ── backends: fastembed, or the same model through sentence-transformers ─────
+
+
+def _block_fastembed(monkeypatch):
+    """Make `import fastembed...` fail, as on Python 3.15 (no onnxruntime)."""
+    import builtins
+
+    real = builtins.__import__
+
+    def fake(name, *a, **kw):
+        if name == "fastembed" or name.startswith("fastembed."):
+            raise ImportError("no fastembed (Python 3.15)")
+        return real(name, *a, **kw)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+
+
+def test_without_fastembed_the_reranker_uses_sentence_transformers(monkeypatch):
+    import sys
+    import types
+
+    from crib import retrieve
+
+    made: list[str] = []
+
+    class FakeCE:
+        def __init__(self, name):
+            made.append(name)
+
+        def predict(self, pairs):
+            return [float(len(d)) for _q, d in pairs]
+
+    _block_fastembed(monkeypatch)
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(CrossEncoder=FakeCE))
+    r = retrieve.build_reranker("Xenova/ms-marco-MiniLM-L-6-v2")
+    assert isinstance(r, retrieve.STCrossEncoderReranker)
+    assert made == ["cross-encoder/ms-marco-MiniLM-L-6-v2"]  # the torch copy
+    assert r.scores("q", ["a", "abc"]) == [1.0, 3.0]
+
+
+def test_with_neither_backend_building_the_reranker_raises_import_error(monkeypatch):
+    import sys
+
+    from crib import retrieve
+
+    _block_fastembed(monkeypatch)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
+    with pytest.raises(ImportError):
+        retrieve.build_reranker("Xenova/ms-marco-MiniLM-L-6-v2")
+
+
+def test_only_an_onnx_export_name_is_mapped():
+    from crib.retrieve import _torch_cross_encoder_name as m
+
+    assert m("Xenova/ms-marco-MiniLM-L-6-v2") == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    assert m("cross-encoder/x") == "cross-encoder/x"
+    assert m("BAAI/bge-reranker-base") == "BAAI/bge-reranker-base"

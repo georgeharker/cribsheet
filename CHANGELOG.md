@@ -9,6 +9,22 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Added
+
+- **Python 3.15.** fastembed (the default reranker and the `fe:` embedders)
+  needs onnxruntime, which has no 3.15 wheels yet, so `uvx cribsheet` failed to
+  resolve there. fastembed is now installed only below 3.15; on 3.15 the
+  reranker falls back to the same cross-encoder through sentence-transformers
+  (`[st]`, torch: identical scores, measured), and lookups skip the rerank if
+  neither is installed.
+- **`m2v:<model>` embedder** (the `[m2v]` extra): model2vec static
+  embeddings, numpy only (no torch, no onnxruntime), on every Python crib
+  supports. Fast, lower quality than a transformer embedder; e.g.
+  `m2v:minishlab/potion-base-8M`.
+- A missing embedder backend's message names that backend's install.
+
 ## [0.28.0-dev5] - 2026-11-29
 
 ### Fixed

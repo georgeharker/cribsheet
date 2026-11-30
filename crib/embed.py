@@ -121,6 +121,33 @@ class FastEmbedEmbedder:
         return self.embed(_with_prefix(texts, self.query_prefix))
 
 
+class Model2VecEmbedder:
+    """model2vec static embeddings: a distilled lookup table, numpy only at
+    query time (no torch, no onnxruntime), so it installs everywhere crib does,
+    Python 3.15 included, and embeds very fast on any CPU. Lower quality than a
+    transformer embedder; the [m2v] extra.
+    """
+
+    def __init__(self, model_name: str, query_prefix: str = "") -> None:
+        from model2vec import StaticModel  # type: ignore[reportMissingImports]  # [m2v] extra
+
+        self.query_prefix = query_prefix
+        self.model_id = f"m2v:{model_name}"
+        self._model = StaticModel.from_pretrained(model_name)
+        self.dim = len(self._model.encode(["dimension probe"])[0])
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        for v in self._model.encode(list(texts)):
+            vec = [float(x) for x in v]
+            n = math.sqrt(sum(x * x for x in vec)) or 1.0
+            out.append([x / n for x in vec])  # L2-normalize for cosine
+        return out
+
+    def embed_query(self, texts: list[str]) -> list[list[float]]:
+        return self.embed(_with_prefix(texts, self.query_prefix))
+
+
 def _auto_device() -> str:
     """Pick the best available torch device: CUDA → MPS (Apple) → CPU.
 
@@ -210,12 +237,24 @@ def _resolve_query_prefix(cfg: EmbedConfig, model_name: str) -> str:
     return ""
 
 
+def _install_hint(backend: str) -> str:
+    """How to install the package an embedder backend needs."""
+    if backend == "st":
+        return "pip install 'cribsheet[st]'"
+    if backend == "m2v":
+        return "pip install 'cribsheet[m2v]'"
+    # fe: / a bare name: fastembed, a core dependency below Python 3.15 (it
+    # needs onnxruntime, which has no 3.15 wheels yet)
+    return "pip install fastembed (Python < 3.15), or use st: or m2v:"
+
+
 def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
     """Resolve `cfg.model` to an embedder.
 
       hash                  -> HashEmbedder (dependency-free)
       fe:<model> / bare     -> FastEmbedEmbedder (ONNX, recommended)
       st:<model>            -> SentenceTransformerEmbedder (heavy, torch)
+      m2v:<model>           -> Model2VecEmbedder (static, numpy only: [m2v])
 
     Falls back to the hash embedder (with a warning) if the chosen backend isn't
     installed, so a config naming a real model can't crash the server — it
@@ -239,6 +278,8 @@ def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
             return SentenceTransformerEmbedder(
                 name, device=device, query_prefix=_resolve_query_prefix(cfg, name)
             )
+        if backend == "m2v":
+            return Model2VecEmbedder(name, query_prefix=_resolve_query_prefix(cfg, name))
         if backend in ("fe", "fastembed"):
             return FastEmbedEmbedder(
                 name, query_prefix=_resolve_query_prefix(cfg, name)
@@ -255,14 +296,14 @@ def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
                 f"the embedding backend for {cfg.model!r} is not installed, and the "
                 f"store already holds {stored_dim}-dim vectors from a real model — "
                 f"falling back to the {cfg.dim}-dim hash embedder would make every "
-                f"lookup return garbage. Install it (pip install 'cribsheet[st]'), "
+                f"lookup return garbage. Install it ({_install_hint(backend)}), "
                 f'or set [embed].model = "hash" and run `crib project reconcile` to '
                 f"re-embed."
             ) from e
         print(
             f"[crib] embedding backend for {cfg.model!r} not installed; "
-            f"falling back to the hash embedder. Install the torch "
-            f"backend with: pip install 'cribsheet[st]'",
+            f"falling back to the hash embedder. Install the "
+            f"backend with: {_install_hint(backend)}",
             file=sys.stderr,
         )
         return HashEmbedder(dim=cfg.dim)

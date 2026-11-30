@@ -350,12 +350,42 @@ class QwenReranker:
         return out
 
 
+class STCrossEncoderReranker:
+    """The same cross-encoder through sentence-transformers (torch): the
+    fallback where fastembed isn't installed (Python 3.15: onnxruntime has no
+    wheels yet). Same model, same weights, so the same scores (measured on
+    ms-marco-MiniLM-L-6-v2: identical to 4 decimal places, same order)."""
+
+    def __init__(self, model_name: str) -> None:
+        # the [st] extra: lazy, guarded
+        from sentence_transformers import (  # type: ignore[reportMissingImports]
+            CrossEncoder,
+        )
+
+        self._model = CrossEncoder(_torch_cross_encoder_name(model_name))
+
+    def scores(self, query: str, documents: list[str]) -> list[float]:
+        return [float(s) for s in self._model.predict([(query, d) for d in documents])]
+
+
+def _torch_cross_encoder_name(model_name: str) -> str:
+    """The torch copy of an ONNX cross-encoder: `Xenova/<m>` (an ONNX export)
+    is `cross-encoder/<m>`; any other name is used as given."""
+    org, sep, name = model_name.partition("/")
+    return f"cross-encoder/{name}" if sep and org.lower() == "xenova" else model_name
+
+
 def build_reranker(model_name: str):
-    """Pick a reranker backend by model name: Qwen → transformers LM judge,
-    everything else → fastembed ONNX cross-encoder."""
+    """Pick a reranker backend by model name: Qwen → transformers LM judge;
+    everything else → fastembed's ONNX cross-encoder, or the same model through
+    sentence-transformers where fastembed isn't installed. Neither installed
+    raises ImportError (the caller degrades to fused order)."""
     if "qwen" in model_name.lower():
         return QwenReranker(model_name)
-    return CrossEncoderReranker(model_name)
+    try:
+        return CrossEncoderReranker(model_name)
+    except ImportError:
+        return STCrossEncoderReranker(model_name)
 
 
 class LexicalCache:

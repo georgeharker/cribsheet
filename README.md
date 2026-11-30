@@ -60,9 +60,16 @@ uv pip install cribsheet     # or: uv tool install cribsheet  ·  pipx install c
 crib needs Python 3.14 or newer (`uv tool install` and `uvx` fetch one for you).
 
 That's the complete product — store, ONNX embedder (no torch), MCP server + warm
-daemon, watcher, and generation (polyllmkit, pulled from PyPI). The one genuine
-extra is `[st]`, the torch embedder (host-specific wheels). No submodule dance —
-`vendor/llmkit` is only for hacking on llmkit itself.
+daemon, watcher, and generation (polyllmkit, pulled from PyPI). Two extras:
+`[st]`, the torch embedder (host-specific wheels), and `[m2v]`, model2vec static
+embeddings (numpy only). No submodule dance — `vendor/llmkit` is only for
+hacking on llmkit itself.
+
+On **Python 3.15** the ONNX parts (fastembed: the reranker and `fe:` embedders)
+aren't installed yet, because onnxruntime has no 3.15 wheels. crib still installs
+and runs there: the reranker uses the same model through `[st]` when torch is
+installed (identical scores), and `[m2v]` embeds with no runtime at all. Without
+either, lookups skip the rerank.
 
 <details><summary>Dev install (editable venv / uv)</summary>
 
@@ -296,7 +303,8 @@ the roles are listed in [`crib/style.py`](crib/style.py)).
   sensible — a minimal override:
   ```toml
   [embed]
-  model = "hash"          # or "fe:BAAI/bge-small-en-v1.5" (fastembed), "st:<model>"
+  model = "hash"          # or "fe:BAAI/bge-small-en-v1.5" (fastembed), "st:<model>",
+                          # "m2v:minishlab/potion-base-8M" (model2vec, [m2v])
   [retrieve]
   hybrid = true           # dense ⊕ BM25, RRF-fused; rerank = true adds a cross-encoder
   [store]
