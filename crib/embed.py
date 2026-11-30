@@ -134,15 +134,18 @@ class Model2VecEmbedder:
         self.query_prefix = query_prefix
         self.model_id = f"m2v:{model_name}"
         self._model = StaticModel.from_pretrained(model_name)
-        self.dim = len(self._model.encode(["dimension probe"])[0])
+        dim = getattr(self._model, "dim", None)  # model2vec exposes it; else probe
+        self.dim = int(dim) if dim else len(self._model.encode(["dimension probe"])[0])
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        out: list[list[float]] = []
-        for v in self._model.encode(list(texts)):
-            vec = [float(x) for x in v]
-            n = math.sqrt(sum(x * x for x in vec)) or 1.0
-            out.append([x / n for x in vec])  # L2-normalize for cosine
-        return out
+        import numpy as np
+
+        if not texts:
+            return []
+        m = np.asarray(self._model.encode(list(texts)), dtype=np.float64)
+        norms = np.linalg.norm(m, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0  # an empty text's zero vector stays zero
+        return (m / norms).tolist()  # L2-normalize for cosine
 
     def embed_query(self, texts: list[str]) -> list[list[float]]:
         return self.embed(_with_prefix(texts, self.query_prefix))

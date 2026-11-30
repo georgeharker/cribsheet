@@ -68,8 +68,9 @@ def _table(kind: type, current: Any, data: dict, config_file: Path, table: str) 
 
 @dataclass
 class EmbedConfig:
-    # "hash" = dependency-free dev embedder; "fe:<model>" = fastembed (ONNX);
-    # "st:<model>" = sentence-transformers (torch).
+    # "hash" = dependency-free dev embedder; "fe:<model>" = fastembed (ONNX,
+    # Python < 3.15); "st:<model>" = sentence-transformers (torch, [st]);
+    # "m2v:<model>" = model2vec static embeddings (numpy only, [m2v]).
     model: str = "hash"
     dim: int = 256  # only used by the hash embedder
     # torch device for the `st:` backend: "auto" (cuda→mps→cpu), or a forced

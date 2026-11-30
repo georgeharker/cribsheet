@@ -8,6 +8,8 @@
 #   - the Claude Code plugin    plugins/*/.claude-plugin/plugin.json ("version")
 #   - the opencode plugin       plugins/opencode/package.json        ("version")
 #   - the marketplace listing   .claude-plugin/marketplace.json      (plugins[].version)
+# and the version pins in source the manifests don't cover:
+#   - CRIBSHEET_TOOL_VERSION    plugins/{pi,opencode}/src/index.ts   (the uvx fallback)
 # and creates ONE release tag:
 #   - vX.Y.Z                    (the unified release trigger for PyPI / npm / crate)
 #
@@ -202,6 +204,14 @@ fi
 if [ "$do_tag" = 1 ] && git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   die "tag $TAG already exists"
 fi
+
+# Dry-check the source pins BEFORE writing anything: a renamed pin must abort
+# here, not after the manifests are rewritten (that left a half-bumped tree).
+for _pin in "$ROOT/plugins/pi/src/index.ts" "$ROOT/plugins/opencode/src/index.ts"; do
+  [ -f "$_pin" ] || continue
+  grep -qE 'const CRIBSHEET_TOOL_VERSION *= *"[^"]+"' "$_pin" \
+    || die "CRIBSHEET_TOOL_VERSION not found in ${_pin#"$ROOT"/} (renamed?); nothing written"
+done
 
 for i in "${!MANIFESTS[@]}"; do write_ver "${MANIFESTS[$i]}" "${TARGETS[$i]}" "$new"; done
 echo "updated ${#MANIFESTS[@]} manifests -> $new"

@@ -362,7 +362,9 @@ class STCrossEncoderReranker:
             CrossEncoder,
         )
 
-        self._model = CrossEncoder(_torch_cross_encoder_name(model_name))
+        # CPU, as the fastembed path pins it: a reranker scores ~20 short pairs
+        # per lookup, where a GPU/MPS context costs more than it saves
+        self._model = CrossEncoder(_torch_cross_encoder_name(model_name), device="cpu")
 
     def scores(self, query: str, documents: list[str]) -> list[float]:
         return [float(s) for s in self._model.predict([(query, d) for d in documents])]

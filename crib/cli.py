@@ -2047,6 +2047,7 @@ def cmd_info(as_json: bool) -> None:
         "fastembed": importlib.util.find_spec("fastembed") is not None,
         "sentence_transformers": importlib.util.find_spec("sentence_transformers")
         is not None,
+        "model2vec": importlib.util.find_spec("model2vec") is not None,
         "fastmcp": importlib.util.find_spec("fastmcp") is not None,
         "watchdog": importlib.util.find_spec("watchdog") is not None,
         "sharedserver": shutil.which("sharedserver") is not None,
@@ -2066,6 +2067,10 @@ def cmd_info(as_json: bool) -> None:
             "hybrid": config.retrieve.hybrid,
             "rerank": config.retrieve.rerank,
             "rerank_model": config.retrieve.rerank_model,
+            # a cross-encoder runs on fastembed (ONNX) or sentence-transformers
+            # (torch); with neither, lookups use the fused order
+            "rerank_available": backends["fastembed"]
+            or backends["sentence_transformers"],
         },
         "store": config.store.backend
         + (f" ({config.duckdb.mode})" if config.store.backend == "duckdb" else ""),
@@ -2096,7 +2101,9 @@ def cmd_info(as_json: bool) -> None:
         f"{ck.overlap_words}w overlap ({ck.overlap_ratio:.0%})"
     )
     rt = config.retrieve
-    rr = f" + rerank ({rt.rerank_model.split('/')[-1]})" if rt.rerank else ""
+    rr = (f" + rerank ({rt.rerank_model.split('/')[-1]}"
+          + ("" if info["retrieve"]["rerank_available"]
+             else ": no backend installed, fused order") + ")") if rt.rerank else ""
     print(
         f"{'retrieve':18} {'hybrid (dense+BM25 score blend)' if rt.hybrid else 'dense only'}{rr}"
     )

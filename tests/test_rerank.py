@@ -28,7 +28,7 @@ class _Fixed:
         self._scores = scores
 
     def scores(self, query, documents):
-        return list(self._scores[:len(documents)])
+        return list(self._scores[: len(documents)])
 
 
 class _PromoteLast:
@@ -72,7 +72,7 @@ def test_rerank_influence_is_bounded(crib):
     # resolves a tie in fusion order. The reranker can't leapfrog outright.
     crib._reranker = _Fixed([0.0, 0.0, 1.0])
     out = crib._rerank("q", _hits([0.9, 0.5, 0.1]))
-    assert out[0].id == "c0"                         # fusion #1 holds on a bare tie
+    assert out[0].id == "c0"  # fusion #1 holds on a bare tie
 
 
 def test_rerank_reorders_head_only(crib):
@@ -85,18 +85,22 @@ def test_rerank_reorders_head_only(crib):
 def test_rerank_promotes_through_lookup(crib):
     # end-to-end wiring: rerank=True engages the blend inside lookup
     for i in range(5):
-        run(crib.store_note(f"widget number {i} alpha beta", title=f"n{i}", project="p"))
+        run(
+            crib.store_note(f"widget number {i} alpha beta", title=f"n{i}", project="p")
+        )
     base = [h.relpath for h in crib.lookup("widget", project="p", rerank=False)]
-    crib._reranker = _PromoteLast()               # inject fake, skip model load
+    crib._reranker = _PromoteLast()  # inject fake, skip model load
     reranked = [h.relpath for h in crib.lookup("widget", project="p", rerank=True)]
 
     last = base[-1]
-    assert reranked.index(last) < base.index(last)   # reranker promoted it
+    assert reranked.index(last) < base.index(last)  # reranker promoted it
 
 
 def _code_hits(scores):
-    return [{"fqname": f"m.f{i}", "description": f"d{i}", "_score": s}
-            for i, s in enumerate(scores)]
+    return [
+        {"fqname": f"m.f{i}", "description": f"d{i}", "_score": s}
+        for i, s in enumerate(scores)
+    ]
 
 
 def test_code_rerank_same_blend_as_notes(crib, monkeypatch):
@@ -104,7 +108,7 @@ def test_code_rerank_same_blend_as_notes(crib, monkeypatch):
     monkeypatch.setattr("crib.codequery._RERANK_N", 3)
     crib._reranker = _Fixed([0.0, 1.0, 0.2])
     out = crib._rerank_code("q", _code_hits([0.51, 0.50, 0.10]))
-    assert [h["fqname"] for h in out] == ["m.f1", "m.f0", "m.f2"]   # decisive dethrone
+    assert [h["fqname"] for h in out] == ["m.f1", "m.f0", "m.f2"]  # decisive dethrone
 
 
 def test_code_rerank_head_only_and_degrades(crib, monkeypatch):
@@ -119,7 +123,7 @@ def test_code_rerank_head_only_and_degrades(crib, monkeypatch):
 
     crib._reranker = _Boom()
     hits = _code_hits([0.9, 0.8])
-    assert crib._rerank_code("q", hits) == hits          # degrades to blend order
+    assert crib._rerank_code("q", hits) == hits  # degrades to blend order
 
 
 def test_rerank_degrades_when_model_unavailable(crib):
@@ -130,7 +134,7 @@ def test_rerank_degrades_when_model_unavailable(crib):
             raise RuntimeError("no model")
 
     crib._reranker = _Boom()
-    hits = crib.lookup("alpha", project="p", rerank=True)      # must not raise
+    hits = crib.lookup("alpha", project="p", rerank=True)  # must not raise
     assert hits and hits[0].relpath.startswith("a")
 
 
@@ -160,15 +164,17 @@ def test_without_fastembed_the_reranker_uses_sentence_transformers(monkeypatch):
     made: list[str] = []
 
     class FakeCE:
-        def __init__(self, name):
+        def __init__(self, name, device=None):
+            assert device == "cpu"  # pinned, as the fastembed path is
             made.append(name)
 
         def predict(self, pairs):
             return [float(len(d)) for _q, d in pairs]
 
     _block_fastembed(monkeypatch)
-    monkeypatch.setitem(sys.modules, "sentence_transformers",
-                        types.SimpleNamespace(CrossEncoder=FakeCE))
+    monkeypatch.setitem(
+        sys.modules, "sentence_transformers", types.SimpleNamespace(CrossEncoder=FakeCE)
+    )
     r = retrieve.build_reranker("Xenova/ms-marco-MiniLM-L-6-v2")
     assert isinstance(r, retrieve.STCrossEncoderReranker)
     assert made == ["cross-encoder/ms-marco-MiniLM-L-6-v2"]  # the torch copy
@@ -192,3 +198,43 @@ def test_only_an_onnx_export_name_is_mapped():
     assert m("Xenova/ms-marco-MiniLM-L-6-v2") == "cross-encoder/ms-marco-MiniLM-L-6-v2"
     assert m("cross-encoder/x") == "cross-encoder/x"
     assert m("BAAI/bge-reranker-base") == "BAAI/bge-reranker-base"
+
+
+def test_a_missing_backend_is_said_once_and_remembered(crib, monkeypatch, capsys):
+    """Python 3.15 without [st]: building the reranker raises ImportError. It
+    is remembered and said ONCE with what fixes it; later lookups don't retry
+    the imports or print again (review of the dev6 range)."""
+    from crib import retrieve
+
+    built: list[str] = []
+
+    def no_backend(name):
+        built.append(name)
+        raise ImportError("no module named sentence_transformers")
+
+    monkeypatch.setattr(retrieve, "build_reranker", no_backend)
+    crib._reranker = None
+    hits = ["a", "b"]
+    for _ in range(3):
+        assert crib.reranker is None
+    assert len(built) == 1
+    err = capsys.readouterr().err
+    assert err.count("no reranker backend") == 1 and "rerank = false" in err
+    assert crib._rerank("q", hits) is hits  # fused order, silently
+
+
+def test_a_failing_reranker_is_reported_once(crib, capsys):
+    class Boom:
+        def scores(self, q, docs):
+            raise RuntimeError("model broke")
+
+    crib._reranker = Boom()
+    from crib.store import Hit
+
+    hits = [
+        Hit(id=str(i), document=f"d{i}", metadata={}, score=1.0 - i / 10)
+        for i in range(3)
+    ]
+    for _ in range(3):
+        assert crib._rerank("q", hits) is hits
+    assert capsys.readouterr().err.count("reranker failed") == 1

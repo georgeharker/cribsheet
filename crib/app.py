@@ -291,6 +291,7 @@ class Crib:
         self.learningstore = self.pillars[LEARNINGS_SPEC.name]
         self.memory_bindings = MemoryBindings(paths.data_dir / "memory-bindings.json")
         self._reranker: Any = None  # lazy cross-encoder, warm for the daemon
+        self._rerank_warned = False  # a scoring failure reported once
         self._watcher: Watcher | None = None
         self._code_watcher: CodeWatcher | None = None
         self._describe_q: Any = None  # DescribeQueue, started by the daemon
@@ -1757,12 +1758,23 @@ class Crib:
 
     @property
     def reranker(self) -> Any:
-        """Lazy reranker, built once and kept warm (daemon-resident)."""
+        """Lazy reranker, built once and kept warm (daemon-resident). None when
+        no backend is installed: remembered, and said ONCE with what fixes it
+        (Python 3.15 without [st] has none), not on every lookup."""
         if self._reranker is None:
             from .retrieve import build_reranker
 
-            self._reranker = build_reranker(self.config.retrieve.rerank_model)
-        return self._reranker
+            try:
+                self._reranker = build_reranker(self.config.retrieve.rerank_model)
+            except ImportError as e:
+                self._reranker = False  # remembered: no backend on this install
+                print(
+                    f"[crib] no reranker backend ({e}); lookups use the fused order. "
+                    "Install fastembed (Python < 3.15) or cribsheet[st], or set "
+                    "[retrieve] rerank = false to silence this.",
+                    file=sys.stderr,
+                )
+        return self._reranker or None
 
     def _rerank(self, query: str, hits: list[Hit]) -> list[Hit]:
         """RANGE-MATCHED rerank: min-max the fusion score AND the cross-encoder score over
@@ -1774,10 +1786,16 @@ class Crib:
         head = hits[:n]
         if not head:
             return hits
+        reranker = self.reranker
+        if reranker is None:  # no backend installed: said once, at build
+            return hits
         try:
-            scores = self.reranker.scores(query, [h.document for h in head])
+            scores = reranker.scores(query, [h.document for h in head])
         except Exception as e:  # noqa: BLE001 — reranker optional; degrade to fused order
-            print(f"[crib] reranker disabled: {e}", file=sys.stderr)
+            if not self._rerank_warned:  # once, not on every lookup
+                self._rerank_warned = True
+                print(f"[crib] reranker failed, using the fused order: {e}",
+                      file=sys.stderr)
             return hits
         bn = _min_max([float(h.score) for h in head])  # fusion (dense + gated sparse)
         rn = _min_max(list(scores))
@@ -6096,14 +6114,20 @@ class Crib:
         from .codequery import _RERANK_N
 
         head = hits[:_RERANK_N]
+        reranker = self.reranker
+        if reranker is None:  # no backend installed: said once, at build
+            return hits
         try:
             # the NAME, not the reference: a cross-encoder scores words against a
             # query, and `crib.app.Crib.foo` carries them where a path ref does not
-            rr = self.reranker.scores(
+            rr = reranker.scores(
                 query, [f"{_symbol_fqn(h)}: {h.get('description', '')}" for h in head]
             )
         except Exception as e:  # noqa: BLE001 — reranker optional; degrade to blend order
-            print(f"[crib] code reranker disabled: {e}", file=sys.stderr)
+            if not self._rerank_warned:  # once, not on every lookup
+                self._rerank_warned = True
+                print(f"[crib] reranker failed, using the blended order: {e}",
+                      file=sys.stderr)
             return hits
         bn = _min_max([float(h.get("_score", 0.0)) for h in head])
         rn = _min_max(list(rr))

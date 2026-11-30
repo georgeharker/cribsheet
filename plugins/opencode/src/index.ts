@@ -169,6 +169,27 @@ function onPath(cmd: string, env: NodeJS.ProcessEnv): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env }).status === 0
 }
 
+/** Is the `crib` on PATH at least the version this plugin ships against? The
+ *  same rule as the Claude plugin's bin/crib: the dotted-numeric prefix of
+ *  `crib --version`'s last field (0.28.0-dev8 -> 0.28.0) against the pin's.
+ *  Unreadable counts as current, so a working crib is never discarded. */
+let pathCribCurrent: boolean | undefined
+function pathCribIsCurrent(env: NodeJS.ProcessEnv): boolean {
+    if (pathCribCurrent !== undefined) return pathCribCurrent
+    const r = spawnSync("crib", ["--version"], { env, encoding: "utf8", timeout: 5000 })
+    const have = (r.stdout ?? "").trim().split(/\s+/).pop() ?? ""
+    const nums = (v: string) => v.match(/^\d+(?:\.\d+)*/)?.[0].split(".").map(Number)
+    const a = nums(have)
+    const b = nums(CRIBSHEET_TOOL_VERSION) ?? []
+    if (!a) return (pathCribCurrent = true)  // unreadable: keep the working crib
+    for (let i = 0; i < 3; i++) {
+        const x = a[i] ?? 0
+        const y = b[i] ?? 0
+        if (x !== y) return (pathCribCurrent = x > y)
+    }
+    return (pathCribCurrent = true)
+}
+
 // ── crib command resolution (mirrors the CC hook: `crib` on PATH) ──
 
 type Command = { cmd: string; args: string[] }
@@ -221,7 +242,11 @@ function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Comma
             args: [...splitArgs(env.OPENCODE_CRIBSHEET_ARGS), ...extra],
         }
     }
-    if (onPath("crib", env)) return { cmd: "crib", args: extra }
+    // A crib on PATH wins, unless it is older than this plugin and the pinned
+    // one can be fetched (then the server would lag the plugin).
+    if (onPath("crib", env) && (!fetch || pathCribIsCurrent(env) || !onPath("uvx", env))) {
+        return { cmd: "crib", args: extra }
+    }
     const checkout = opts.checkout ?? env.OPENCODE_CRIBSHEET_CHECKOUT
     if (checkout && onPath("uv", env)) {
         return { cmd: "uv", args: ["run", "--project", checkout, "crib", ...extra] }
@@ -496,7 +521,10 @@ const CribsheetPlugin: Plugin = async ({ client }, options) => {
     }
 
     scheduleProcessHealthCheck(binary, name, env, log, toast, 2500)
-    scheduleMcpHealthCheck(client, mcpName, log, toast, 5000)
+    // A first start through the uvx fallback may be fetching cribsheet (about 9 s
+    // cold): check later then, so the first run isn't reported as failed.
+    const fetching = crib.cmd === "uvx" && (pre === "stopped" || pre === "unknown")
+    scheduleMcpHealthCheck(client, mcpName, log, toast, fetching ? 30000 : 5000)
     return hooks
 }
 

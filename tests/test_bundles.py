@@ -803,3 +803,19 @@ def test_a_ulid_in_a_title_is_not_a_dangling_reference(trusted, tmp_path):
         "type: design\nstatus: active\n---\n\nbody\n"
     )
     assert bundles.seed(trusted, tmp_path / "b", "t")["dangling_refs"] == 0
+
+
+def test_a_wrapped_title_and_a_commented_status(trusted, tmp_path):
+    """A ULID in a folded title's continuation is not a reference; --proposed
+    still applies to `status: active  # comment` (review of the dev6 range)."""
+    from crib import notes
+
+    ov, _ = _seeded_bundle(trusted, tmp_path)
+    (ov / "design" / "w.md").write_text(
+        "---\nid: 01J0000000000000000000000W\ntitle: >-\n  long title naming\n"
+        "  01J0000000000000000000000X here\ntype: design\n"
+        "status: active  # settled at review\n---\n\nbody\n")
+    out = bundles.seed(trusted, tmp_path / "b", "w", proposed=True)
+    assert out["dangling_refs"] == 0
+    fm, _ = notes.parse((trusted.project_dir("w") / "design" / "w.md").read_text())
+    assert fm["status"] == "proposed"

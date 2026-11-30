@@ -142,7 +142,8 @@ export function isCribPlanMutation(toolName: string): boolean {
 export type CribCommand = { cmd: string; args: string[] }
 
 export interface PlanSourceOptions {
-    /** Resolve the crib CLI (env command → `crib` on PATH → `uv run … crib`). */
+    /** Resolve the crib CLI (env command → `crib` on PATH → `uv run … crib` →
+     *  the pinned `uvx --from cribsheet@<v> crib`). */
     resolveCrib: () => CribCommand | undefined
     /** Pull timeout in ms (default 15000). */
     timeoutMs?: number

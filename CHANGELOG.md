@@ -9,6 +9,31 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Fixed
+
+- **The Claude session-start hook always exits 0.** An aborted run used to
+  exit with the error's status; Claude Code documents hook output as read on
+  exit 0, so the hook now exits 0 and reports the abort in its
+  `systemMessage` (mcp-combiner's and svg-mcp's hooks get the same fix).
+- **A missing reranker is said once.** On Python 3.15 without `[st]`, every
+  lookup printed "reranker disabled"; now the missing backend is remembered
+  and reported once with what fixes it (install fastembed or
+  `cribsheet[st]`, or set `[retrieve] rerank = false`). A reranker that
+  fails while scoring is likewise reported once.
+- `crib info` says when no reranker backend is installed, and lists
+  model2vec.
+- The sentence-transformers reranker runs on CPU, as the fastembed one does.
+- `m2v:` normalises with numpy and reads the model's dimension.
+- `bundle seed`: a ULID in a wrapped title is not counted as a dangling
+  reference; `--proposed` handles `status: active  # comment`.
+- Pi and OpenCode skip a `crib` on PATH that is older than the plugin when
+  the pinned release can be fetched, and OpenCode checks the server later
+  on a first start that may be fetching it, so it isn't reported as failed.
+- `bump-version.sh` checks the plugins' version pins before writing
+  anything, so a renamed pin no longer leaves a half-bumped tree.
+
 ## [0.28.0-dev8] - 2026-11-30
 
 ### Changed (synced with svg-mcp's plugins)

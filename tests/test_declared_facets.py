@@ -1620,7 +1620,7 @@ def _hook_functions() -> str:
     hook = (Path(__file__).resolve().parent.parent / "plugins" / "claude" / "hooks"
             / "session-start.sh")
     return "".join(m.group(0) for m in re.finditer(
-        r"^(warn|_declared_facets|_emit)\(\) \{.*?^\}\n", hook.read_text(), re.S | re.M))
+        r"^(warn|_declared_facets|_emit|_on_exit)\(\) \{.*?^\}\n", hook.read_text(), re.S | re.M))
 
 
 def _run_hook(tmp_path: Path, crib_body: str | None, *, facets: bool = True,
@@ -2442,15 +2442,17 @@ def test_a_declared_graph_facet_conforms_and_has_a_cli(tmp_path):
 
 
 def test_the_claude_hook_emits_its_directive_even_when_it_aborts(tmp_path):
-    """The hook emits from `trap _emit EXIT`, so an unexpected `set -e` abort
-    part way through (registration, warm-up) still hands the session its
-    directive, exactly once (synced with svg-mcp's hook)."""
+    """The hook emits from an EXIT trap, so an unexpected `set -e` abort part
+    way through (registration, warm-up) still hands the session its directive,
+    exactly once; and it exits 0 with the abort in its systemMessage (Claude
+    Code documents SessionStart JSON as read on exit 0)."""
     import json as _json
     import re
 
     hook = (Path(__file__).resolve().parent.parent / "plugins" / "claude" / "hooks"
             / "session-start.sh").read_text()
-    assert re.search(r"^trap _emit EXIT$", hook, re.M)
+    trap = re.search(r"^(trap _on_exit EXIT)$", hook, re.M)
+    assert trap, "the EXIT trap emits and exits 0"
     assert not re.search(r"^_emit$", hook, re.M)  # no second, tail-call emit
     plug = tmp_path / "plugin"
     plug.mkdir()
@@ -2459,9 +2461,33 @@ def test_the_claude_hook_emits_its_directive_even_when_it_aborts(tmp_path):
     env["PATH"] = "/usr/bin:/bin"
     env["CRIB_FACETS_FILE"] = str(tmp_path / "none.toml")
     script = (f'set -euo pipefail\ndir={str(plug)!r}\n_warnings=""\n{_hook_functions()}'
-              "trap _emit EXIT\nfalse\necho NOT-REACHED\n")
+              f"{trap.group(1)}\nfalse\necho NOT-REACHED\n")
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env,
                        timeout=60)
-    assert r.returncode != 0 and "NOT-REACHED" not in r.stdout
+    assert r.returncode == 0 and "NOT-REACHED" not in r.stdout
     out = _json.loads(r.stdout)  # exactly one JSON object
     assert out["hookSpecificOutput"]["additionalContext"] == "# Memory (cribsheet)\nthe directive"
+    assert "session-start aborted (exit 1)" in out["systemMessage"]
+
+
+def test_the_claude_hook_exits_0_without_a_warning_on_success(tmp_path):
+    import json as _json
+    import re
+
+    hook = (Path(__file__).resolve().parent.parent / "plugins" / "claude" / "hooks"
+            / "session-start.sh").read_text()
+    trap = re.search(r"^(trap _on_exit EXIT)$", hook, re.M)
+    assert trap
+    plug = tmp_path / "plugin"
+    plug.mkdir()
+    (plug / "instructions.txt").write_text("# Memory (cribsheet)\nthe directive\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("CRIB_BIN", "CRIBSHEET_DEV")}
+    env["PATH"] = "/usr/bin:/bin"
+    env["CRIB_FACETS_FILE"] = str(tmp_path / "none.toml")
+    script = (f'set -euo pipefail\ndir={str(plug)!r}\n_warnings=""\n{_hook_functions()}'
+              f"{trap.group(1)}\ntrue\n")
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env,
+                       timeout=60)
+    out = _json.loads(r.stdout)
+    assert r.returncode == 0 and "systemMessage" not in out
+

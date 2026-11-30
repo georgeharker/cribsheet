@@ -95,8 +95,16 @@ _emit() {
 }
 # Emitted on EVERY exit path, including an unexpected `set -e` abort part way
 # through: a trap, not a call at the end, so an error in registration or warm-up
-# never costs the session its directive (same as svg-mcp's hook).
-trap _emit EXIT
+# never costs the session its directive (same as svg-mcp's and mcp-combiner's
+# hooks). The hook always exits 0: Claude Code documents SessionStart JSON as
+# read on exit 0, so an abort is reported in the systemMessage instead.
+_on_exit() {
+  local rc=$?  # first statement: the status the hook was exiting with
+  [ "$rc" -eq 0 ] || warn "cribsheet: session-start aborted (exit $rc)"
+  _emit
+  exit 0
+}
+trap _on_exit EXIT
 
 _truthy() {
   case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in

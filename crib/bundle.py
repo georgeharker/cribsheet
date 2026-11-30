@@ -665,8 +665,7 @@ def seed(
         head, body = _split_frontmatter(text)
         # ULID-shaped tokens in the frontmatter (a title aside) that name no
         # copied item: deps, checked, links into items left out or never there
-        refs = "".join(ln for ln in head.splitlines(keepends=True)
-                       if not ln.startswith("title:"))
+        refs = _without_title(head)
         for m in _ULID_RE.finditer(refs):
             if m.group(0) not in own:
                 dangling.add(m.group(0))
@@ -718,4 +717,20 @@ def _split_frontmatter(text: str) -> tuple[str, str]:
 # a top-level `status: active` line of a frontmatter (quoted or not, any line
 # ending), for --proposed
 _PROPOSED_RE = __import__("re").compile(
-    r"^(status:[ \t]*)['\"]?active['\"]?([ \t]*\r?)$", __import__("re").M)
+    r"^(status:[ \t]*)['\"]?active['\"]?([ \t]*(?:#[^\r\n]*)?\r?)$", __import__("re").M)
+
+
+def _without_title(head: str) -> str:
+    """A frontmatter minus its `title:` entry, continuation lines included (a
+    folded or wrapped title is indented below its key): ULIDs a title merely
+    mentions are not references."""
+    out, in_title = [], False
+    for ln in head.splitlines(keepends=True):
+        if ln.startswith("title:"):
+            in_title = True
+            continue
+        if in_title and ln[:1] in (" ", "\t") and ln.strip():
+            continue  # the title's continuation
+        in_title = False
+        out.append(ln)
+    return "".join(out)

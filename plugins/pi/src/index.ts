@@ -109,6 +109,27 @@ function onPath(cmd: string): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env: process.env }).status === 0
 }
 
+/** Is the `crib` on PATH at least the version this plugin ships against? The
+ *  same rule as the Claude plugin's bin/crib: the dotted-numeric prefix of
+ *  `crib --version`'s last field (0.28.0-dev8 -> 0.28.0) against the pin's.
+ *  Unreadable counts as current, so a working crib is never discarded. */
+let pathCribCurrent: boolean | undefined
+function pathCribIsCurrent(env: NodeJS.ProcessEnv): boolean {
+    if (pathCribCurrent !== undefined) return pathCribCurrent
+    const r = spawnSync("crib", ["--version"], { env, encoding: "utf8", timeout: 5000 })
+    const have = (r.stdout ?? "").trim().split(/\s+/).pop() ?? ""
+    const nums = (v: string) => v.match(/^\d+(?:\.\d+)*/)?.[0].split(".").map(Number)
+    const a = nums(have)
+    const b = nums(CRIBSHEET_TOOL_VERSION) ?? []
+    if (!a) return (pathCribCurrent = true)  // unreadable: keep the working crib
+    for (let i = 0; i < 3; i++) {
+        const x = a[i] ?? 0
+        const y = b[i] ?? 0
+        if (x !== y) return (pathCribCurrent = x > y)
+    }
+    return (pathCribCurrent = true)
+}
+
 // ── this machine's declared facets ────────────────────────────────
 // The directive above describes crib's own facets; a DECLARED facet (the user's
 // facets file) exists only on the machines that declare it, so its guidance is
@@ -142,11 +163,16 @@ function declaredFacetsSection(
 }
 
 /** Resolve how to invoke crib: env command → `crib` on PATH → `uv run --project
- *  <checkout> crib`. Returns the base command; callers append their own args. */
+ *  <checkout> crib` → (with `fetch`) `uvx --from cribsheet@<pin> crib`. Returns
+ *  the base command; callers append their own args. */
 function resolveCrib(fetch = true): Command | undefined {
     const command = env("PI_CRIBSHEET_COMMAND")
     if (command) return { cmd: command, args: splitArgs(env("PI_CRIBSHEET_ARGS")) }
-    if (onPath("crib")) return { cmd: "crib", args: [] }
+    // A crib on PATH wins, unless it is older than this plugin and the pinned
+    // one can be fetched (then the server and skill would lag the plugin).
+    if (onPath("crib") && (!fetch || pathCribIsCurrent(process.env) || !onPath("uvx"))) {
+        return { cmd: "crib", args: [] }
+    }
     const checkout = env("PI_CRIBSHEET_CHECKOUT")
     if (checkout && existsSync(checkout) && onPath("uv")) {
         return { cmd: "uv", args: ["run", "--project", checkout, "crib"] }

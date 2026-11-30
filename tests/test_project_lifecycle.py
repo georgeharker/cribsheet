@@ -1007,3 +1007,19 @@ def test_a_confined_delete_never_probes_the_host_daemon(monkeypatch, tmp_path):
         == 0
     )
     assert ran == ["here"]  # in-process, and never even probed
+
+
+def test_a_scoped_delete_is_refused_before_the_prompt(monkeypatch, tmp_path, capsys):
+    """Without --yes on a non-terminal stdin the prompt would refuse with
+    "without confirmation": the scope refusal must come first (dev6 review)."""
+    import io
+
+    from crib import entry
+
+    ran = _delete_harness(monkeypatch, tmp_path, daemon_up=True)
+    monkeypatch.setattr("crib.cli._daemon_sweep_fence", lambda cfg, proj: None)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert entry.main(["--writable", "kept", "project", "delete", "p"]) == 2
+    err = capsys.readouterr().err
+    assert "pass --no-daemon" in err and "without confirmation" not in err
+    assert "daemon" not in ran and "here" not in ran
