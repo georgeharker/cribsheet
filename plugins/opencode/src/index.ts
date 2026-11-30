@@ -82,7 +82,7 @@ const DEFAULT_PORT = 7732
 // scripts/bump-version.sh (sync_pin), so the server matches the plugin, as
 // the Claude plugin's bin/crib already does. (The /crib command template
 // still runs a `crib` on PATH.)
-const CRIBSHEET_TOOL_VERSION = "0.28.0-dev7"
+const CRIBSHEET_TOOL_VERSION = "0.28.0-dev8"
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_NAME = "cribsheet"
 const DEFAULT_GRACE = "1h"

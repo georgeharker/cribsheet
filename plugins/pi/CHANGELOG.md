@@ -9,6 +9,24 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.28.0-dev8] - 2026-11-30
+
+### Changed (synced with svg-mcp's plugins)
+
+- **Pi and OpenCode run the matching crib when none is installed.** Without
+  `crib` on PATH, a configured command or a checkout, they used to start no
+  server (and Pi's `/crib skill` had nothing to run). They now fall back to
+  `uvx --from cribsheet@<the plugin's version> crib`, a pin `bump-version.sh`
+  keeps current, so the server (and, in Pi, the `crib-memory` skill it
+  installs) matches the plugin, as the Claude plugin's `bin/crib` already
+  did. A `crib` you installed yourself still wins, whatever its version. The
+  declared-facets lookup never takes that path: it must not wait on a
+  download. (OpenCode's `/crib` command still needs `crib` on PATH.)
+- **The Claude session-start hook always emits its directive**, from an exit
+  trap: an unexpected error during registration or warm-up no longer costs
+  the session the directive.
+- `/cribsheet:skill`'s argument hint shows `--target`.
+
 ## [0.28.0-dev7] - 2026-11-30
 
 ### Fixed
