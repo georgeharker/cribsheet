@@ -149,7 +149,7 @@ It's a **global toggle, not per-session**, and it converges both ways: setting i
 removes crib's registration, unsetting it restores it. A change lands in the *next*
 session. Details: [docs/plugin-mcp-registration.md](docs/plugin-mcp-registration.md).
 
-Prefer to wire it by hand? Copy [`DIRECTIVE.md`](DIRECTIVE.md) (the always-on
+Prefer to wire it by hand? Copy [`DIRECTIVE.md`](https://github.com/georgeharker/cribsheet/blob/main/DIRECTIVE.md) (the always-on
 directive every plugin injects) into your global `$CLAUDE_CONFIG_DIR/CLAUDE.md`,
 or your client's equivalent: it is what keeps the habit in context (tool
 descriptions alone load too late to form it).
