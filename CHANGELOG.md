@@ -21,6 +21,10 @@ version has no heading here.
   ahead of a configured checkout. A `crib` older than the plugin is skipped
   for the declared-facets lookup too, in the Claude hook as well; that
   version check is time-limited like the lookup itself.
+- OpenCode's MCP health check re-checks every 5 s for up to 30 s while the
+  server is absent, pending or failed, and reports only then (dev9 waited
+  30 s once when it guessed a first fetch). A fast start is reported at once,
+  a cold `uvx` fetch isn't shown as failed. Same code as svg-mcp's plugin.
 
 ## [0.28.0-dev9] - 2026-11-30
 
