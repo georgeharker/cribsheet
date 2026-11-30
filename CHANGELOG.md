@@ -20,6 +20,13 @@ version has no heading here.
   that later extensions make (mcp-combiner's live skills in Pi's skills
   section) were dropped. On an older Pi, or when another extension has
   already forced the prompt, it appends as before.
+- **The always-on directive keeps its strong plan and design cues.** The
+  dev4 trim had moved them to the `crib-memory` skill, which only loads once
+  the model already thinks of crib. Back in the directive: cues 4 and 5 are
+  the ones walked past most; the "catch yourself" checks (three files read,
+  a paragraph explaining why, "first I'll… then I'll…"); a decision or task
+  is not a note; `plan_lookup` before adding, `plan_status` as you go. A test
+  now pins them there.
 
 ## [0.28.0-dev6] - 2026-11-30
 

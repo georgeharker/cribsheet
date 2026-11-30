@@ -69,9 +69,16 @@ def test_the_always_on_parts_are_short_and_point_at_the_skill(mcp) -> None:
     """The cues stay always-on (directive + server instructions); the detail
     moved to the skill, which carries what the directive used to."""
     directive = (ROOT / "CLAUDE.md.example").read_text()
-    assert len(directive) < 3000 and SKILL in directive
+    assert len(directive) < 4000 and SKILL in directive
     for cue in ("code_lookup", "note_lookup", "design_add", "plan_add", "project="):
         assert cue in directive, cue
+    # The plan and design cues stay STRONG here, not only in the skill: a
+    # skill loads once the model already thinks of crib, and these must fire
+    # before that (George, 2026-11-30).
+    for strong in ("walk past most", "Catch yourself", "owe it to the graph",
+                   "first I'll", "plan_lookup", "plan_status", "plan_next",
+                   "design_lookup", "design_check", "drops the edges"):
+        assert strong in directive, strong
     instr = mcp.instructions or ""
     assert f"skill://{SKILL}/SKILL.md" in instr
     assert f"skill://cribsheet/{SKILL}/SKILL.md" in instr  # behind mcp-combiner
