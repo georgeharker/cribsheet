@@ -12,7 +12,11 @@ Follows mcp-combiner's skills-distribution contract
   cribsheet is updated; anything unmarked (user-authored) or from another source is skipped
   with a warning;
 - writes go to a temporary sibling directory that is renamed into place, so a reader never
-  sees a half-written skill.
+  sees a half-written skill; a failed update never deletes the previous copy.
+
+KEEP IN DIFF with svg-mcp's ``src/svg_mcp/skill_install.py``: the two files are the same
+installer with only the names changed (package, server, skill, CLI name), so a fix in one
+ports to the other by diff. Change both together.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -100,10 +105,12 @@ class Outcome:
         return self.action != "skipped"
 
 
-def _classify(directory: Path) -> Literal["none", "combiner", "ours", "foreign"]:
-    if not directory.exists() and not directory.is_symlink():
+def _classify(directory: Path) -> Literal["none", "symlink", "combiner", "ours", "foreign"]:
+    if directory.is_symlink():
+        return "symlink"  # someone linked it there on purpose: never write through or delete
+    if not directory.exists():
         return "none"
-    marker = read_marker(directory) if directory.is_dir() and not directory.is_symlink() else None
+    marker = read_marker(directory) if directory.is_dir() else None
     if marker is None:
         return "foreign"
     if marker.get("owner") == COMBINER_OWNER:
@@ -113,11 +120,28 @@ def _classify(directory: Path) -> Literal["none", "combiner", "ours", "foreign"]
     return "foreign"
 
 
+class StrandedCopy(OSError):
+    """An update failed after the previous copy was moved aside, and it couldn't be moved
+    back. It is kept at ``previous`` (never deleted) so the user can restore it."""
+
+    def __init__(self, directory: Path, previous: Path, cause: OSError) -> None:
+        super().__init__(
+            f"couldn't put the new copy at {directory} ({cause}), nor restore the previous "
+            f"one; it is kept at {previous}: move it back to {directory}"
+        )
+        self.previous = previous
+
+
 def _write_atomically(skill: Skill, directory: Path, marker: dict[str, str]) -> None:
-    """Stage the skill plus its marker in a temporary sibling, then rename it into place."""
+    """Stage the skill plus its marker in a temporary sibling, then rename it into place.
+
+    The temporary folder is removed afterwards UNLESS it holds the only copy of the previous
+    install (the swap failed and the restore failed too): that raises `StrandedCopy` and the
+    folder is left in place."""
     directory.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{directory.name}-", dir=directory.parent))
     previous = staging / "previous"
+    keep_staging = False
     try:
         new = staging / "new"
         for relative, content in skill.files.items():
@@ -129,12 +153,17 @@ def _write_atomically(skill: Skill, directory: Path, marker: dict[str, str]) -> 
             directory.rename(previous)
         try:
             new.rename(directory)
-        except OSError:
+        except OSError as swap_error:
             if previous.exists():
-                previous.rename(directory)
+                try:
+                    previous.rename(directory)
+                except OSError:
+                    keep_staging = True
+                    raise StrandedCopy(directory, previous, swap_error) from swap_error
             raise
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        if not keep_staging:
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def install(target: Target, *, skill: Skill | None = None) -> Outcome:
@@ -149,6 +178,8 @@ def install(target: Target, *, skill: Skill | None = None) -> Outcome:
             directory,
             f"{directory} is managed by mcp-combiner; leaving it alone",
         )
+    if kind == "symlink":
+        return Outcome("skipped", directory, f"{directory} is a symlink; not touching it")
     if kind == "foreign":
         return Outcome(
             "skipped",
@@ -168,7 +199,12 @@ def install(target: Target, *, skill: Skill | None = None) -> Outcome:
         "digest": digest,
         "installed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    _write_atomically(skill, directory, marker)
+    try:
+        _write_atomically(skill, directory, marker)
+    except StrandedCopy as exc:
+        return Outcome("skipped", directory, str(exc))
+    except OSError as exc:
+        return Outcome("skipped", directory, f"couldn't write {directory} (left unchanged): {exc}")
     action: Literal["installed", "updated"] = "updated" if kind == "ours" else "installed"
     return Outcome(action, directory, f"{action} {skill.name} at {directory}")
 
@@ -185,6 +221,8 @@ def uninstall(target: Target, *, name: str | None = None) -> Outcome:
             directory,
             f"{directory} is managed by mcp-combiner; leaving it alone",
         )
+    if kind == "symlink":
+        return Outcome("skipped", directory, f"{directory} is a symlink; not removing it")
     if kind == "foreign":
         return Outcome(
             "skipped",
@@ -206,6 +244,8 @@ def status(target: Target) -> str:
     if kind == "none":
         return f"{target}: not installed ({directory})"
     marker = read_marker(directory) or {}
+    if kind == "symlink":
+        return f"{target}: {directory} is a symlink, not managed by cribsheet"
     if kind == "foreign":
         return f"{target}: {directory} exists, not installed by cribsheet"
     fresh = "up to date" if marker.get("digest") == skill_digest(skill) else "out of date"
@@ -223,8 +263,9 @@ def cli(argv: list[str]) -> int:
         prog="crib skills",
         description="Install cribsheet's crib-memory skill into a client's skills directory.",
     )
-    parser.add_argument("action", nargs="?", default="install",
-                        choices=["install", "uninstall", "status"])
+    parser.add_argument(
+        "action", nargs="?", default="install", choices=["install", "uninstall", "status"]
+    )
     parser.add_argument(
         "--target",
         choices=[*TARGETS, "all"],
@@ -241,6 +282,7 @@ def cli(argv: list[str]) -> int:
     failed = False
     for target in targets:
         outcome = install(target) if args.action == "install" else uninstall(target)
-        print(f"{target}: {outcome.message}")
+        # Skips are warnings: stderr, so scripts can keep stdout for the successes.
+        print(f"{target}: {outcome.message}", file=sys.stdout if outcome.ok else sys.stderr)
         failed = failed or not outcome.ok
     return 1 if failed else 0

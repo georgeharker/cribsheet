@@ -76,8 +76,15 @@ def test_the_always_on_parts_are_short_and_point_at_the_skill(mcp) -> None:
     assert f"skill://{SKILL}/SKILL.md" in instr
     assert f"skill://cribsheet/{SKILL}/SKILL.md" in instr  # behind mcp-combiner
     body = skill_install.packaged_skill().files["SKILL.md"].decode()
-    for detail in ("design_supersede", "design_reaffirm", "plan_next", "design_import",
-                   "design_promote", "learning_add", "claude_memory"):
+    for detail in (
+        "design_supersede",
+        "design_reaffirm",
+        "plan_next",
+        "design_import",
+        "design_promote",
+        "learning_add",
+        "claude_memory",
+    ):
         assert detail in body, detail
 
 
@@ -102,7 +109,10 @@ def test_install_writes_the_skill_and_its_marker(homes: Path) -> None:
         manifest = skill_install.manifest_json(skill_install.packaged_skill())
         assert marker["owner"] == "standalone" and marker["source"] == "cribsheet"
         assert marker["skill"] == SKILL
-        assert marker["digest"] == "sha256:" + hashlib.sha256(manifest.encode()).hexdigest()
+        assert (
+            marker["digest"]
+            == "sha256:" + hashlib.sha256(manifest.encode()).hexdigest()
+        )
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", marker["installed_at"])
         assert [p.name for p in root.iterdir()] == [SKILL]  # no staging left behind
 
@@ -143,7 +153,9 @@ def test_a_combiner_owned_copy_is_left_alone(homes: Path) -> None:
     [None, {"owner": "standalone", "source": "svg-mcp", "skill": SKILL}],
     ids=["unmarked", "other-source"],
 )
-def test_unmarked_or_foreign_copies_are_skipped(homes: Path, marker: dict[str, str] | None) -> None:
+def test_unmarked_or_foreign_copies_are_skipped(
+    homes: Path, marker: dict[str, str] | None
+) -> None:
     directory = homes / "claude" / "skills" / SKILL
     directory.mkdir(parents=True)
     (directory / "SKILL.md").write_text("someone else's")
@@ -169,4 +181,142 @@ def test_cli(homes: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "claude: installed" in out and "agents: installed" in out
     assert "agents: standalone copy" in out and "up to date" in out
     (homes / "claude" / "skills" / SKILL / ".installed-by").unlink()
-    assert skill_install.cli(["install", "--target", "claude"]) == 1  # now unmarked: skipped
+    assert (
+        skill_install.cli(["install", "--target", "claude"]) == 1
+    )  # now unmarked: skipped
+
+
+# --- ported from svg-mcp's tests (installers kept in lockstep) --------------------
+
+
+def test_symlinked_skill_dir_is_never_written_or_removed(homes: Path) -> None:
+    real = homes / "elsewhere" / SKILL
+    real.mkdir(parents=True)
+    (real / "SKILL.md").write_text("mine")
+    root = homes / "claude" / "skills"
+    root.mkdir(parents=True)
+    (root / SKILL).symlink_to(real)
+    install = skill_install.install("claude")
+    remove = skill_install.uninstall("claude")
+    assert install.action == remove.action == "skipped"
+    assert "symlink" in install.message
+    assert (real / "SKILL.md").read_text() == "mine"
+
+
+def test_symlinked_target_dir_is_followed(homes: Path) -> None:
+    real = homes / "real-skills"
+    real.mkdir()
+    (homes / "claude").mkdir()
+    (homes / "claude" / "skills").symlink_to(real)
+    assert skill_install.install("claude").action == "installed"
+    assert (real / SKILL / "SKILL.md").is_file()
+
+
+def test_unwritable_target_is_reported_not_raised(homes: Path) -> None:
+    root = homes / "claude" / "skills"
+    root.mkdir(parents=True)
+    root.chmod(0o500)
+    try:
+        outcome = skill_install.install("claude")
+    finally:
+        root.chmod(0o700)
+    assert outcome.action == "skipped" and "couldn't write" in outcome.message
+
+
+def test_skip_warnings_go_to_stderr(
+    homes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = homes / "claude" / "skills" / SKILL
+    directory.mkdir(parents=True)
+    assert skill_install.cli(["install", "--target", "claude"]) == 1
+    captured = capsys.readouterr()
+    assert "not touching it" in captured.err and captured.out == ""
+
+
+def test_a_failed_swap_never_destroys_the_previous_copy(
+    homes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both the swap and the restore fail (e.g. a concurrent installer): the previous copy
+    must survive in the staging folder, and the message must say where."""
+    skill_install.install("claude")
+    directory = homes / "claude" / "skills" / SKILL
+    (directory / "user-note.md").write_text("keep me")
+    marker = _marker(directory)
+    marker["digest"] = "sha256:" + "0" * 64  # force an update
+    (directory / ".installed-by").write_text(json.dumps(marker))
+
+    real_rename = Path.rename
+
+    def failing_rename(self: Path, target: Path | str) -> Path:
+        if Path(target) == directory:
+            raise OSError(39, "Directory not empty")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", failing_rename)
+    outcome = skill_install.install("claude")
+    monkeypatch.setattr(Path, "rename", real_rename)
+
+    assert outcome.action == "skipped" and "kept at" in outcome.message
+    kept = Path(outcome.message.split("kept at ")[1].split(":")[0])
+    assert (kept / "user-note.md").read_text() == "keep me"
+
+
+def test_a_failed_swap_with_a_successful_restore_leaves_it_unchanged(
+    homes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill_install.install("claude")
+    directory = homes / "claude" / "skills" / SKILL
+    marker = _marker(directory)
+    marker["digest"] = "sha256:" + "0" * 64
+    (directory / ".installed-by").write_text(json.dumps(marker))
+    real_rename = Path.rename
+
+    def fail_new_only(self: Path, target: Path | str) -> Path:
+        if self.name == "new" and Path(target) == directory:
+            raise OSError(39, "Directory not empty")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_new_only)
+    outcome = skill_install.install("claude")
+    monkeypatch.setattr(Path, "rename", real_rename)
+    assert outcome.action == "skipped" and "left unchanged" in outcome.message
+    assert (directory / "SKILL.md").is_file()
+    assert [p.name for p in directory.parent.iterdir()] == [SKILL]  # staging cleaned up
+
+
+def test_marker_source_is_the_servers_own_name(mcp) -> None:
+    """mcp-combiner treats a standalone copy as the same source when the marker's `source`
+    equals the server's serverInfo.name (or its config key), so the two must not drift."""
+    server_name, source = mcp.name, skill_install.SOURCE
+    assert source == server_name
+
+
+def test_cli_action_defaults_to_install(homes: Path) -> None:
+    assert skill_install.cli(["--target", "agents"]) == 0
+    assert (homes / ".agents" / "skills" / SKILL / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], "skills --target claude"),
+        (["status"], "skills status --target claude"),
+        (["status", "--target", "agents"], "skills status --target agents"),
+        (["uninstall", "--target=all"], "skills uninstall --target=all"),
+    ],
+)
+def test_the_claude_command_adds_its_target_only_when_none_given(
+    tmp_path: Path, args: list[str], expected: str
+) -> None:
+    """/cribsheet:skill runs bin/crib-skills with the user's arguments: an
+    explicit --target wins (argparse would otherwise take the last one)."""
+    import os
+    import subprocess
+
+    stub = tmp_path / "crib"
+    stub.write_text('#!/bin/sh\necho "$*"\n')
+    stub.chmod(0o755)
+    wrapper = ROOT / "plugins" / "claude" / "bin" / "crib-skills"
+    done = subprocess.run([str(wrapper), *args], capture_output=True, text=True,
+                          env={**os.environ, "CRIB_BIN": str(stub)}, check=True)
+    assert done.stdout.strip() == expected

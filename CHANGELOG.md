@@ -9,6 +9,20 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.28.0-dev5] - 2026-11-29
+
+### Fixed
+
+- The skill installer (`crib skills`) is now the same file as svg-mcp's,
+  names aside, kept in lockstep: a failed swap that also fails to restore
+  keeps the previous copy and says where it is, instead of deleting it; a
+  swap that fails cleanly says the skill was left unchanged; an unwritable
+  target is reported, not a traceback; a symlinked skill folder is never
+  written or removed; skip warnings go to stderr.
+- `/cribsheet:skill` adds `--target claude` only when no `--target` is given
+  (`plugins/claude/bin/crib-skills`), so `/cribsheet:skill status --target
+  agents` means agents.
+
 ## [0.28.0-dev4] - 2026-11-28
 
 ### Fixed (review of the range since 0.28.0-dev3)

@@ -1,12 +1,12 @@
 ---
 description: Install, update, remove or check cribsheet's crib-memory skill for Claude Code
 argument-hint: "[install|uninstall|status]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/bin/crib:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/bin/crib-skills:*)
 ---
 
 Run this and report its output to the user in one or two sentences:
 
-!`"${CLAUDE_PLUGIN_ROOT}/bin/crib" skills $ARGUMENTS --target claude`
+!`"${CLAUDE_PLUGIN_ROOT}/bin/crib-skills" $ARGUMENTS`
 
 The skill is crib's full guidance (the verb tables, how decision deps and taint
 work, the plan facet, importing a doc, learnings). The short always-on directive
