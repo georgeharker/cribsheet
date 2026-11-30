@@ -514,9 +514,28 @@ _SEED_MAX_TOTAL = 512 * 1024 * 1024  # bytes per seed
 _ULID_RE = __import__("re").compile(r"\b[0-9A-HJKMNP-TV-Z]{26}\b")
 
 
-def _seed_read(f: Path) -> str | None:
+class _SeedBudget:
+    """Running totals for one seed: refuses as soon as the files or bytes
+    pass the caps, BEFORE the file that crosses them is read (a hostile bundle
+    is never read whole just to be refused). Bytes are on-disk sizes."""
+
+    def __init__(self) -> None:
+        self.files = 0
+        self.bytes = 0
+
+    def take(self, size: int, where: Path) -> None:
+        self.files += 1
+        self.bytes += size
+        if self.files > _SEED_MAX_FILES or self.bytes > _SEED_MAX_TOTAL:
+            raise CribUserError(
+                f"{where}: the bundle has more than {_SEED_MAX_FILES} files or "
+                f"{_SEED_MAX_TOTAL // (1024 * 1024)} MiB to seed; refusing")
+
+
+def _seed_read(f: Path, budget: _SeedBudget | None = None) -> str | None:
     """A bundle file's text, read safely: a regular file (no symlink, no FIFO),
-    at most _SEED_MAX bytes, UTF-8; None when it isn't one."""
+    at most _SEED_MAX bytes, UTF-8; None when it isn't one. Counted against
+    `budget` (which refuses past its caps) before it is read."""
     import stat
 
     try:
@@ -527,6 +546,8 @@ def _seed_read(f: Path) -> str | None:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > _SEED_MAX:
             return None
+        if budget is not None:
+            budget.take(st.st_size, f)
         return os.read(fd, _SEED_MAX + 1).decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return None
@@ -534,9 +555,11 @@ def _seed_read(f: Path) -> str | None:
         os.close(fd)
 
 
-def _seed_files(src: Path, suffix: str) -> list[tuple[str, str]]:
+def _seed_files(src: Path, suffix: str,
+                budget: _SeedBudget | None = None) -> list[tuple[str, str]]:
     """(relpath, text) for each `*suffix` regular file under `src`, never
-    following a symlink (file or directory) and skipping dot-names."""
+    following a symlink (file or directory) and skipping dot-names; each read
+    counted against `budget`."""
     out: list[tuple[str, str]] = []
     if src.is_symlink() or not src.is_dir():
         return out
@@ -549,7 +572,7 @@ def _seed_files(src: Path, suffix: str) -> list[tuple[str, str]]:
         for fn in sorted(filenames):
             if fn.startswith(".") or not fn.endswith(suffix):
                 continue
-            text = _seed_read(Path(dirpath) / fn)
+            text = _seed_read(Path(dirpath) / fn, budget)
             if text is not None:
                 out.append((str((Path(dirpath) / fn).relative_to(src)), text))
     return out
@@ -619,13 +642,9 @@ def seed(
                 raise CribUserError(f"no facet {f!r} (one of: {', '.join(stores)})")
             chosen.append(spec.store)
         stores = list(dict.fromkeys(chosen))
-    items = {s: _seed_files(src / s, ".md") for s in stores}
-    sym_files = _seed_files(src / "symbol_index", ".toml") if symbols else []
-    every = [t for files in items.values() for _r, t in files] + [t for _r, t in sym_files]
-    if len(every) > _SEED_MAX_FILES or sum(len(t) for t in every) > _SEED_MAX_TOTAL:
-        raise CribUserError(
-            f"{bundle}: more than {_SEED_MAX_FILES} files or "
-            f"{_SEED_MAX_TOTAL // (1024 * 1024)} MiB to seed; refusing")
+    budget = _SeedBudget()  # refuses mid-walk, before reading past the caps
+    items = {s: _seed_files(src / s, ".md", budget) for s in stores}
+    sym_files = _seed_files(src / "symbol_index", ".toml", budget) if symbols else []
     # fresh ids: the old -> new map, from every copied item's frontmatter `id:`
     remap: dict[str, str] = {}
     for files in items.values():
@@ -644,7 +663,11 @@ def seed(
         the body is the item's prose, whose fingerprint a dependent's
         `checked` recorded, so it must arrive byte-identical."""
         head, body = _split_frontmatter(text)
-        for m in _ULID_RE.finditer(head):
+        # ULID-shaped tokens in the frontmatter (a title aside) that name no
+        # copied item: deps, checked, links into items left out or never there
+        refs = "".join(ln for ln in head.splitlines(keepends=True)
+                       if not ln.startswith("title:"))
+        for m in _ULID_RE.finditer(refs):
             if m.group(0) not in own:
                 dangling.add(m.group(0))
         return _ULID_RE.sub(lambda m: remap.get(m.group(0), m.group(0)), head) + body
@@ -655,7 +678,7 @@ def seed(
             text = rewrite(text)
             if proposed and s == "design":
                 head, body = _split_frontmatter(text)
-                text = head.replace("\nstatus: active\n", "\nstatus: proposed\n", 1) + body
+                text = _PROPOSED_RE.sub(r"\1proposed\2", head, count=1) + body
             out = dest / s / rel
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(text)
@@ -679,10 +702,20 @@ def seed(
 
 
 def _split_frontmatter(text: str) -> tuple[str, str]:
-    """(frontmatter including both --- fences, body); ("", text) without one."""
-    if not text.startswith("---\n"):
+    """(frontmatter including both fences, body), by crib's own rule
+    (notes.parse): an opening `---` line (LF or CRLF), closed by the first
+    later line that is `---` once stripped, at end of file too; ("", text)
+    when there is none."""
+    if not (text.startswith("---\n") or text.startswith("---\r\n")):
         return "", text
-    end = text.find("\n---\n", 3)
-    if end < 0:
-        return "", text
-    return text[: end + 5], text[end + 5 :]
+    lines = text.splitlines(keepends=True)
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return "".join(lines[: i + 1]), "".join(lines[i + 1 :])
+    return "", text
+
+
+# a top-level `status: active` line of a frontmatter (quoted or not, any line
+# ending), for --proposed
+_PROPOSED_RE = __import__("re").compile(
+    r"^(status:[ \t]*)['\"]?active['\"]?([ \t]*\r?)$", __import__("re").M)

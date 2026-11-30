@@ -11,6 +11,23 @@ version has no heading here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `crib project delete` with `--writable` or `--store` while a daemon runs is
+  refused, before you're asked to confirm, with the same "pass --no-daemon"
+  message as every other verb (running it in-process hit an embedded store's
+  lock, or with another `--store` trashed files the daemon still indexed).
+  Without a daemon it runs in-process as before.
+- Confined mode (`--root`) never probes the host's daemon: the delete's
+  sweep fence skipped that check.
+- `crib bundle seed` splits frontmatter by crib's own rule: CRLF items, a
+  closing fence at end of file, and a fence line with trailing space now get
+  fresh ids (no collision with the source project), `--proposed` applies
+  (quoted `status: 'active'` too), and the body stays byte-identical. The
+  file and size caps are enforced as the bundle is read, by on-disk size, so
+  a hostile bundle is never read whole; a ULID in a title is not counted as a
+  dangling reference.
+
 ### Added
 
 - **Python 3.15.** fastembed (the default reranker and the `fe:` embedders)

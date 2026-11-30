@@ -650,9 +650,17 @@ def test_seed_keeps_the_seeded_graph_current(trusted, tmp_path):
     from crib.app import Crib
 
     crib = Crib(trusted, Config(), InMemoryStore())
-    ground = _id_of(next((trusted.project_dir("toucan") / "design").glob("*.md")).read_text())
-    base = run(crib.design_add("Base", f"Builds on {ground}; see it for history.",
-                               deps=[ground], project="toucan"))
+    ground = _id_of(
+        next((trusted.project_dir("toucan") / "design").glob("*.md")).read_text()
+    )
+    base = run(
+        crib.design_add(
+            "Base",
+            f"Builds on {ground}; see it for history.",
+            deps=[ground],
+            project="toucan",
+        )
+    )
     run(crib.design_add("Child", "Rests on Base.", deps=[base["id"]], project="toucan"))
     assert crib.design_check(project="toucan")["tainted"] == []  # current before
     _create(trusted, tmp_path, context=[], vectors=False)
@@ -660,10 +668,13 @@ def test_seed_keeps_the_seeded_graph_current(trusted, tmp_path):
     src = tmp_path / "b" / "data" / "projects" / "toucan@pr-1" / "design"
     for f in src.glob("*.md"):  # every body arrives byte-identical (ids in prose too)
         seeded_text = (trusted.project_dir("reviewed") / "design" / f.name).read_text()
-        assert bundles._split_frontmatter(seeded_text)[1] == \
-            bundles._split_frontmatter(f.read_text())[1], f.name
-    assert _ULID_RE_IN(bundles._split_frontmatter(
-        (src / "base.md").read_text())[1])  # the prose really does cite an id
+        assert (
+            bundles._split_frontmatter(seeded_text)[1]
+            == bundles._split_frontmatter(f.read_text())[1]
+        ), f.name
+    assert _ULID_RE_IN(
+        bundles._split_frontmatter((src / "base.md").read_text())[1]
+    )  # the prose really does cite an id
     assert out["dangling_refs"] == 0
     seeded = Crib(trusted, Config(), InMemoryStore())
     run(seeded.reconcile_all())
@@ -722,3 +733,73 @@ def test_listing_drops_old_expiry_fields(trusted, tmp_path):
     bundles._save_registry(trusted, reg)
     row = bundles.listing(trusted)[0]
     assert "expires" not in row and "max_expires" not in row
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\r\nid: 01J00000000000000000000CRX\r\ntitle: C\r\ntype: design\r\n"
+        "status: active\r\n---\r\n\r\nCRLF body cites 01J00000000000000000000CRX.\r\n",
+        "---\nid: 01J00000000000000000000EFX\ntitle: E\ntype: design\nstatus: active\n---",
+        "---\nid: 01J00000000000000000000SPX\ntitle: S\ntype: design\nstatus: active\n--- \n"
+        "\nbody\n---\nmore 01J00000000000000000000SPX\n",
+    ],
+    ids=["crlf", "fence-at-eof", "fence-with-space"],
+)
+def test_seed_splits_frontmatter_as_crib_does(trusted, tmp_path, text):
+    """The splitter follows notes.parse: CRLF, a closing fence at EOF, a fence
+    line with trailing space. The id is renewed (no collision with the source),
+    --proposed applies, and the body is untouched (re-review of 1c50bf8)."""
+
+    from crib import notes
+
+    ov, _ = _seeded_bundle(trusted, tmp_path)
+    old = _id_of(text)
+    assert bundles._ULID_RE.fullmatch(old), old  # a valid ULID, or nothing renews it
+    (ov / "design" / "edge.md").write_text(text, newline="")
+    bundles.seed(trusted, tmp_path / "b", "edge", proposed=True)
+    out = (trusted.project_dir("edge") / "design" / "edge.md").read_bytes().decode()
+    fm, body = notes.parse(out)
+    _fm0, body0 = notes.parse(text)
+    assert fm["id"] != old and fm["status"] == "proposed"
+    assert body == body0  # prose, including the id it cites, byte-identical
+
+
+def test_seed_refuses_mid_walk_before_reading_past_the_cap(
+    trusted, tmp_path, monkeypatch
+):
+    _seeded_bundle(trusted, tmp_path)
+    reads: list[str] = []
+    real = bundles.os.read
+
+    def counting(fd, n):
+        reads.append("r")
+        return real(fd, n)
+
+    monkeypatch.setattr(bundles.os, "read", counting)
+    monkeypatch.setattr(bundles, "_SEED_MAX_FILES", 1)
+    with pytest.raises(CribUserError, match="refusing"):
+        bundles.seed(trusted, tmp_path / "b", "x")
+    assert len(reads) == 1  # the second file was never read
+
+
+def test_proposed_handles_a_quoted_status(trusted, tmp_path):
+    ov, _ = _seeded_bundle(trusted, tmp_path)
+    (ov / "design" / "q.md").write_text(
+        "---\nid: 01J0000000000000000000000Y\ntitle: Q\ntype: design\n"
+        "status: 'active'\n---\n\nbody\n"
+    )
+    bundles.seed(trusted, tmp_path / "b", "q", proposed=True)
+    from crib import notes
+
+    fm, _ = notes.parse((trusted.project_dir("q") / "design" / "q.md").read_text())
+    assert fm["status"] == "proposed"
+
+
+def test_a_ulid_in_a_title_is_not_a_dangling_reference(trusted, tmp_path):
+    ov, _ = _seeded_bundle(trusted, tmp_path)
+    (ov / "design" / "t.md").write_text(
+        "---\nid: 01J0000000000000000000000T\ntitle: about 01J0000000000000000000000X\n"
+        "type: design\nstatus: active\n---\n\nbody\n"
+    )
+    assert bundles.seed(trusted, tmp_path / "b", "t")["dangling_refs"] == 0

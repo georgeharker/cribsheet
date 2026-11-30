@@ -244,7 +244,13 @@ def test_setup_joins_a_master_remote_on_master(tmp_path, master_remote):
     assert (d / "projects" / "note.md").exists()
 
 
-def test_empty_remote_still_falls_back_to_the_local_default(tmp_path, remote):
+def test_empty_remote_still_falls_back_to_the_local_default(tmp_path, remote,
+                                                            monkeypatch):
+    # the local default is git's init.defaultBranch: pinned, so a HOME whose
+    # git config says otherwise (or none, which is "master") can't move it
+    for k, v in {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch",
+                 "GIT_CONFIG_VALUE_0": "main"}.items():
+        monkeypatch.setenv(k, v)
     g = _machine(tmp_path, "a", remote)      # bare remote has no branches yet
     assert g._branch() == "main"
 

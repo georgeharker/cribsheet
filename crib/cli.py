@@ -4098,21 +4098,28 @@ def _reconcile(cfg: Any) -> Any:
 
 
 def _delete_in_daemon(args: Any, cfg: Any) -> bool:
-    """Does `project delete` go to the running daemon? Only when nothing scopes
-    it to THIS process: not --no-daemon, not confined (--root), no --writable /
-    $CRIB_WRITABLE and no --store / $CRIB_STORE (the daemon has its own; this
-    process's allowlist and store must govern the delete), and a daemon is up.
-    Otherwise it runs in-process, where those apply."""
+    """Does `project delete` go to the running daemon? In-process (False) with
+    --no-daemon, in confined mode (--root), or with no daemon up. With a daemon
+    up it goes to the daemon, unless --writable / $CRIB_WRITABLE or --store /
+    $CRIB_STORE scope it to THIS process: then it is REFUSED (CribUserError),
+    as every other verb is. Running it here instead would fail on an embedded
+    store's lock, or (another --store) trash the project's files while the
+    daemon kept its index."""
     import os
 
     from .access import WRITABLE_ENV
+    from .errors import CribUserError
     from .paths import confined_root
 
-    if args.no_daemon or confined_root() is not None:
+    if args.no_daemon or confined_root() is not None or not _daemon_is_up(cfg):
         return False
-    if os.environ.get(WRITABLE_ENV) is not None or os.environ.get("CRIB_STORE") is not None:
-        return False
-    return _daemon_is_up(cfg)
+    for env, flag in ((WRITABLE_ENV, "--writable"), ("CRIB_STORE", "--store")):
+        if os.environ.get(env) is not None:
+            raise CribUserError(
+                f"{flag} / ${env} applies to the process it is given to, but a "
+                "crib daemon is running and holds this store: pass --no-daemon "
+                "(with the daemon stopped), or drop the flag")
+    return True
 
 
 def _delete_confirmation(proj: str) -> Callable[[str], str | None]:
@@ -4168,8 +4175,11 @@ def _daemon_sweep_fence(cfg: Any, proj: str) -> None:
     ATTACHED daemons only — `_daemon_is_up`'s socket probe never spawns one
     (DaemonClient.__enter__ would), and when none is up there is nothing to
     race. Uses `status` (which carries `sweeps` + `reconciling`), not
-    `project_status` (which has neither)."""
-    if not _daemon_is_up(cfg):
+    `project_status` (which has neither). Never in confined mode (--root): the
+    sandbox has no daemon of its own, and must not reach the host's."""
+    from .paths import confined_root
+
+    if confined_root() is not None or not _daemon_is_up(cfg):
         return
     from .client import DaemonClient
 
@@ -4554,9 +4564,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             proj = _proj_name_required(args, "delete")
             _daemon_sweep_fence(cfg, proj)
+            in_daemon = _delete_in_daemon(args, cfg)  # may refuse: before asking
             if not _confirm_delete_terminal(args, proj):
                 return 2
-            if _delete_in_daemon(args, cfg):
+            if in_daemon:
                 # A running daemon deletes it ITSELF, so its warm state
                 # (watchers, caches, queues) goes too. Its tool elicits the
                 # confirmation; the human has just given it here, so the

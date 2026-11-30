@@ -897,7 +897,6 @@ def test_project_status_shows_a_failed_job_as_a_row_not_an_exception(crib):
     """A job that RAISES is reported by the poll — the status read never
     re-raises it (an error row, running: false, error named)."""
 
-
     async def seed_dead_job():
         async def boom():
             raise RuntimeError("mid-rekey explosion")
@@ -930,8 +929,9 @@ def test_cli_delete_runs_in_the_daemon_when_one_is_up(monkeypatch, tmp_path):
         monkeypatch.setenv(v, str(tmp_path / v))
     ran: list[tuple[str, Any]] = []
     monkeypatch.setattr(cli, "_daemon_sweep_fence", lambda cfg, proj: None)
-    monkeypatch.setattr(cli, "_run_daemon",
-                        lambda a, c, answer=None: ran.append(("daemon", answer)))
+    monkeypatch.setattr(
+        cli, "_run_daemon", lambda a, c, answer=None: ran.append(("daemon", answer))
+    )
     monkeypatch.setattr(cli, "_run_inprocess", lambda a, c: ran.append(("here", None)))
     monkeypatch.setattr(cli, "_daemon_is_up", lambda cfg: True)
     assert cli.main(["project", "delete", "p", "--yes"]) == 0
@@ -945,27 +945,65 @@ def test_cli_delete_runs_in_the_daemon_when_one_is_up(monkeypatch, tmp_path):
     assert ran[-1][0] == "here"
 
 
-@pytest.mark.parametrize("flag", [["--writable", "kept"], ["--store", "STORE"]])
-def test_cli_delete_never_hands_a_scoped_delete_to_the_daemon(monkeypatch, tmp_path, flag):
-    """--writable / --store govern THIS process: with either set, the delete
-    runs here (where the allowlist and store apply), never in the daemon, even
-    when one is up (review of 3ad8369: the allowlist was bypassed)."""
+def _delete_harness(monkeypatch, tmp_path, daemon_up: bool):
     from crib import cli
 
     for v in ("CRIB_CONFIG_DIR", "CRIB_DATA_DIR", "CRIB_INDEX_DIR"):
         monkeypatch.setenv(v, str(tmp_path / v))
-    for v in ("CRIB_WRITABLE", "CRIB_STORE"):
+    for v in ("CRIB_WRITABLE", "CRIB_STORE", "CRIB_ROOT"):
         monkeypatch.setenv(v, "x")
         monkeypatch.delenv(v)
-    if flag[0] == "--store":
-        flag = ["--store", str(tmp_path / "store")]
     ran: list[str] = []
-    monkeypatch.setattr(cli, "_daemon_sweep_fence", lambda cfg, proj: None)
-    monkeypatch.setattr(cli, "_daemon_is_up", lambda cfg: True)
-    monkeypatch.setattr(cli, "_run_daemon",
-                        lambda a, c, answer=None: ran.append("daemon"))
+    monkeypatch.setattr(
+        cli, "_daemon_is_up", lambda cfg: ran.append("probed") or daemon_up
+    )
+    monkeypatch.setattr(
+        cli, "_run_daemon", lambda a, c, answer=None: ran.append("daemon")
+    )
     monkeypatch.setattr(cli, "_run_inprocess", lambda a, c: ran.append("here"))
+    return ran
+
+
+@pytest.mark.parametrize("flag", [["--writable", "kept"], ["--store", "STORE"]])
+def test_a_scoped_delete_is_refused_while_a_daemon_runs(
+    monkeypatch, tmp_path, capsys, flag
+):
+    """--writable / --store govern THIS process, but a running daemon holds the
+    store: the delete is refused (as every other verb is), before you're asked
+    to confirm, and nothing is deleted anywhere (re-review of 1c50bf8: running
+    it here hit the store lock, or trashed files the daemon still indexed)."""
     from crib import entry
 
+    ran = _delete_harness(monkeypatch, tmp_path, daemon_up=True)
+    monkeypatch.setattr("crib.cli._daemon_sweep_fence", lambda cfg, proj: None)
+    if flag[0] == "--store":
+        flag = ["--store", str(tmp_path / "store")]
+    assert entry.main([*flag, "project", "delete", "p", "--yes"]) == 2
+    assert "daemon" not in ran and "here" not in ran
+    assert "pass --no-daemon" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag", [["--writable", "kept"], ["--store", "STORE"]])
+def test_a_scoped_delete_runs_here_without_a_daemon(monkeypatch, tmp_path, flag):
+    from crib import entry
+
+    ran = _delete_harness(monkeypatch, tmp_path, daemon_up=False)
+    if flag[0] == "--store":
+        flag = ["--store", str(tmp_path / "store")]
     assert entry.main([*flag, "project", "delete", "p", "--yes"]) == 0
-    assert ran == ["here"]
+    assert ran[-1] == "here" and "daemon" not in ran
+
+
+def test_a_confined_delete_never_probes_the_host_daemon(monkeypatch, tmp_path):
+    """--root: the sweep fence and the routing never touch a daemon (the root's
+    config defaults to the host daemon's port)."""
+    from crib import entry
+
+    ran = _delete_harness(monkeypatch, tmp_path, daemon_up=True)
+    assert (
+        entry.main(
+            ["--root", str(tmp_path / "root"), "project", "delete", "p", "--yes"]
+        )
+        == 0
+    )
+    assert ran == ["here"]  # in-process, and never even probed
