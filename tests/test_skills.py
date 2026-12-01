@@ -308,24 +308,26 @@ def test_cli_action_defaults_to_install(homes: Path) -> None:
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ([], "skills --target claude"),
-        (["status"], "skills status --target claude"),
-        (["status", "--target", "agents"], "skills status --target agents"),
-        (["uninstall", "--target=all"], "skills uninstall --target=all"),
+        ("", {"claude": "installed"}),
+        ("status --target agents", {"agents": "not installed"}),
+        ("--target agents", {"agents": "installed"}),
+        ("uninstall --target all", {"claude": "isn't installed", "agents": "isn't installed"}),
     ],
 )
-def test_the_claude_command_adds_its_target_only_when_none_given(
-    tmp_path: Path, args: list[str], expected: str
-) -> None:
-    """/cribsheet:skill runs bin/crib-skills with the user's arguments: an
-    explicit --target wins (argparse would otherwise take the last one)."""
-    import os
-    import subprocess
+def test_the_claude_command_defaults_its_target_by_prepending(homes, capsys, args,
+                                                               expected) -> None:
+    """/cribsheet:skill runs `bin/crib skills --target claude $ARGUMENTS`: the
+    default target comes FIRST, so a typed --target (later) wins, and an empty
+    action installs."""
+    import shlex
 
-    stub = tmp_path / "crib"
-    stub.write_text('#!/bin/sh\necho "$*"\n')
-    stub.chmod(0o755)
-    wrapper = ROOT / "plugins" / "claude" / "bin" / "crib-skills"
-    done = subprocess.run([str(wrapper), *args], capture_output=True, text=True,
-                          env={**os.environ, "CRIB_BIN": str(stub)}, check=True)
-    assert done.stdout.strip() == expected
+    from crib import cli
+
+    command = (ROOT / "plugins" / "claude" / "commands" / "skill.md").read_text()
+    assert '/bin/crib" skills --target claude $ARGUMENTS`' in command
+    assert cli.main(["skills", "--target", "claude", *shlex.split(args)]) in (0, 1)
+    out = capsys.readouterr().out + capsys.readouterr().err
+    for target, word in expected.items():
+        line = next(ln for ln in out.splitlines() if ln.startswith(f"{target}:"))
+        assert word in line, out
+    assert len([ln for ln in out.splitlines() if ln.split(":")[0] in ("claude", "agents")]) == len(expected)

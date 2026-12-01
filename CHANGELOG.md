@@ -35,6 +35,10 @@ version has no heading here.
   resolvers.
 - `crib skills status` says when a copy is managed by mcp-combiner and that
   cribsheet leaves it alone (synced with svg-mcp's installer).
+- `/cribsheet:skill` runs `bin/crib skills --target claude <your arguments>`:
+  the default target comes first, so a target you type wins. The
+  `crib-skills` wrapper is gone. `bin/crib` recognises itself on PATH by
+  file identity (a symlink to it included). Both synced with svg-mcp.
 
 ### Changed
 

@@ -67,7 +67,7 @@ fi
 # A crib on PATH wins when it is at least the version this plugin ships against — the
 # user's own `uv tool install cribsheet`, and no fetch. Too old and we fall through to
 # the pinned release rather than limp.
-if _real="$(command -v crib 2>/dev/null)" && [ -x "$_real" ] && [ "$_real" != "$0" ]; then
+if _real="$(command -v crib 2>/dev/null)" && [ -x "$_real" ] && ! [ "$_real" -ef "$0" ]; then
   _pv="$("$_real" --version 2>/dev/null | awk '{print $NF}')"
   if [ -z "$_ver" ] || { [ -n "$_pv" ] && _version_ge "$_pv" "$_ver"; }; then
     _run path "$_real" "$@"
