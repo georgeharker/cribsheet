@@ -44,12 +44,14 @@ version has no heading here.
   failure (an offline first run, a model-hub outage, a bad `rerank_model`),
   not just a missing package, is said once and lookups keep the fused order
   until crib restarts. (A regression in 0.28.0-dev9.)
-- **`BAAI/bge-*` `fe:` embedders work on Python 3.15** through
-  sentence-transformers (`[st]`) when fastembed isn't installed: the same
-  model, so the same vectors (measured on bge-small: cosine 0.999999, the same
-  ranking), keeping the `fe:` identity, so an existing store's vectors and
-  embedding cache stay valid. Other `fe:` models, or one that won't load
-  there, take the usual no-backend path rather than failing startup.
+- **`fe:` embedders work on Python 3.15**, where fastembed isn't available,
+  through sentence-transformers (`[st]`) with the same model name, and crib
+  warns at startup to set `[embed] model = "st:<model>"`. A `BAAI/bge-*`
+  model keeps its vectors (the same vectors: measured on bge-small, cosine
+  0.999999, the same ranking); any other model is re-embedded once under
+  `st:<model>`. A model sentence-transformers can't load either takes the
+  usual no-backend path (hash on an empty store, a refusal naming the fix on
+  one with vectors) rather than failing startup.
 - The plugin READMEs describe the resolution order; OpenCode checks that a
   configured checkout exists; `bump-version.sh --dry-run` checks the version
   pins too; `crib info` accounts for a Qwen reranker.

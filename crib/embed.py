@@ -254,31 +254,45 @@ def _install_hint(backend: str) -> str:
 
 
 def _fastembed_or_torch(name: str, cfg: EmbedConfig, device: str | None) -> Embedder:
-    """A `fe:` model through fastembed; where fastembed isn't installed (Python
-    3.15: onnxruntime has no wheels yet), a BAAI/bge-* model through
-    sentence-transformers, keeping the `fe:` identity so an existing store's
-    vectors and embedding cache stay valid. That equivalence was measured on
-    BAAI/bge-small-en-v1.5 (cosine 0.999999, the same ranking); other models can
-    differ in pooling or truncation between the two libraries, or not load in
-    sentence-transformers at all (fastembed-only aliases, ONNX-only repos), so
-    only the BGE family falls back. Anything else, or any failure to load,
-    raises ImportError (the caller's hash fallback / refusal applies)."""
+    """A `fe:` model through fastembed. Where fastembed isn't installed (Python
+    3.15: onnxruntime has no wheels yet), the same model name through
+    sentence-transformers, with a warning to update `[embed].model`:
+
+    - a BAAI/bge-* model keeps its `fe:` identity, so an existing store's
+      vectors and embedding cache stay valid: the two libraries give the same
+      vectors for it (measured on BAAI/bge-small-en-v1.5: cosine 0.999999, the
+      same ranking). Switching the setting to `st:` re-embeds once.
+    - any other model runs as `st:<name>`, a different identity, so the store
+      is re-embedded under it (crib's model-change recreate): pooling and
+      truncation can differ between the libraries, so its old vectors aren't
+      trusted.
+
+    If sentence-transformers can't load the name either (fastembed-only
+    aliases, ONNX-only repos), ImportError: the caller's hash fallback on an
+    empty store, or its refusal on one holding vectors."""
+    import sys
+
     prefix = _resolve_query_prefix(cfg, name)
     try:
         return FastEmbedEmbedder(name, query_prefix=prefix)
     except ImportError as no_fastembed:
-        if not name.lower().startswith("baai/bge-"):
-            raise
         try:
             emb = SentenceTransformerEmbedder(name, device=device, query_prefix=prefix)
         except Exception as e:  # noqa: BLE001 — any failure: the usual no-backend path
             raise ImportError(f"fastembed isn't installed and sentence-transformers "
                               f"couldn't load {name} ({e})") from no_fastembed
-        emb.model_id = f"fe:{name}"  # same model, same vectors: same identity
-        import sys
-
-        print(f"[crib] fastembed isn't installed; embedding fe:{name} through "
-              "sentence-transformers (the same model and vectors)", file=sys.stderr)
+        if name.lower().startswith("baai/bge-"):
+            emb.model_id = f"fe:{name}"  # same model, same vectors: same identity
+            print(f"[crib] fastembed isn't installed: embedding fe:{name} through "
+                  "sentence-transformers (the same model and vectors, so nothing is "
+                  f're-embedded). Update [embed] model = "st:{name}" in config.toml '
+                  "when convenient (that re-embeds once), or install fastembed "
+                  "(Python < 3.15).", file=sys.stderr)
+        else:
+            print(f"[crib] fastembed isn't installed: fe:{name} is unavailable, so "
+                  f"crib embeds with st:{name} instead and re-embeds the store under "
+                  f'it. Update [embed] model = "st:{name}" in config.toml to match.',
+                  file=sys.stderr)
         return emb
 
 

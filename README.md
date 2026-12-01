@@ -67,11 +67,21 @@ hacking on llmkit itself.
 
 On **Python 3.15** the ONNX parts (fastembed: the reranker and `fe:` embedders)
 aren't installed yet, because onnxruntime has no 3.15 wheels. crib still installs
-and runs there. With `[st]` (torch) installed, the reranker runs the same model
-(identical scores), and a `BAAI/bge-*` `fe:` embedder runs the same model too,
-keeping its vectors, so an existing store needs no re-embed (other `fe:` models
-need fastembed). `[m2v]` embeds with no runtime at all. Without `[st]`, lookups
-skip the rerank.
+and runs there; with `[st]` (torch) installed, it uses the same models through
+sentence-transformers instead:
+
+- the **reranker** runs the same model (identical scores);
+- a **`fe:` embedder** runs the same model name. For `BAAI/bge-*` models the
+  vectors are the same, so an existing store is kept as is; any other `fe:`
+  model is re-embedded once under `st:<model>`, since its vectors may differ.
+  Either way crib warns at startup: set `[embed] model = "st:<model>"` in
+  `config.toml` so the setting matches what runs (for a `BAAI/bge-*` model
+  that switch re-embeds once). A model sentence-transformers can't load
+  either falls back to the hash embedder on an empty store, or refuses to
+  start on a store with vectors, naming the fix.
+
+`[m2v]` embeds with no runtime at all. Without `[st]`, lookups skip the rerank,
+and a `fe:` embedder takes that last path.
 
 <details><summary>Dev install (editable venv / uv)</summary>
 
