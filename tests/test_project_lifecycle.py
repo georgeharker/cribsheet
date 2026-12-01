@@ -1011,7 +1011,7 @@ def test_a_confined_delete_never_probes_the_host_daemon(monkeypatch, tmp_path):
 
 def test_a_scoped_delete_is_refused_before_the_prompt(monkeypatch, tmp_path, capsys):
     """Without --yes on a non-terminal stdin the prompt would refuse with
-    "without confirmation": the scope refusal must come first (dev6 review)."""
+    "without confirmation": the scope refusal must come first."""
     import io
 
     from crib import entry

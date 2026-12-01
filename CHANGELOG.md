@@ -11,6 +11,29 @@ version has no heading here.
 
 ## [Unreleased]
 
+### Fixed (pre-release review)
+
+- **A reranker that fails to load no longer breaks lookups.** Any load
+  failure (an offline first run, a model-hub outage, a bad `rerank_model`),
+  not just a missing package, is said once and lookups keep the fused order.
+  (A regression in 0.28.0-dev9.)
+- **`fe:` embedders work on Python 3.15** through sentence-transformers when
+  fastembed isn't installed: the same model, so the same vectors (measured:
+  cosine 0.999999 on bge-small, the same ranking), keeping the `fe:` identity,
+  so an existing store's vectors and embedding cache stay valid.
+- **Startup never waits on uvx.** Pi and OpenCode launch the pinned release
+  through one command that falls back to the latest itself, so a slow fetch is
+  just slow (it was taken for a failed one); the warning comes from a
+  background check, only when starting the server. The Claude hook checks the
+  route only when it starts the server, not when attaching to a running one.
+- `bin/crib` tries a configured checkout before a `crib` on PATH, the same
+  order as Pi and OpenCode. Fallback warnings say "trying the latest release".
+- The plugin READMEs describe the resolution order; the installed-version
+  probe has a 5 s limit; OpenCode checks a configured checkout exists;
+  `bump-version.sh --dry-run` checks the version pins too; `crib info`
+  accounts for a Qwen reranker. Tests drive the built Pi and OpenCode
+  resolvers.
+
 ### Changed
 
 - **Pi and OpenCode fall back to the latest release if the pinned one can't

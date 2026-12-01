@@ -192,6 +192,14 @@ if [ -f "$CHANGELOG" ]; then
     || die "CHANGELOG.md has no '## [$new]' heading; add the release notes first"
 fi
 
+# Dry-check the source pins BEFORE writing anything: a renamed pin must abort
+# here, not after the manifests are rewritten (that left a half-bumped tree).
+for _pin in "$ROOT/plugins/pi/src/index.ts" "$ROOT/plugins/opencode/src/index.ts"; do
+  [ -f "$_pin" ] || continue
+  grep -qE 'const CRIBSHEET_TOOL_VERSION *= *"[^"]+"' "$_pin" \
+    || die "CRIBSHEET_TOOL_VERSION not found in ${_pin#"$ROOT"/} (renamed?); nothing written"
+done
+
 if [ "$dry_run" = 1 ]; then echo "(dry run) no files changed"; exit 0; fi
 
 if [ "$do_commit" = 1 ]; then
@@ -205,13 +213,6 @@ if [ "$do_tag" = 1 ] && git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/
   die "tag $TAG already exists"
 fi
 
-# Dry-check the source pins BEFORE writing anything: a renamed pin must abort
-# here, not after the manifests are rewritten (that left a half-bumped tree).
-for _pin in "$ROOT/plugins/pi/src/index.ts" "$ROOT/plugins/opencode/src/index.ts"; do
-  [ -f "$_pin" ] || continue
-  grep -qE 'const CRIBSHEET_TOOL_VERSION *= *"[^"]+"' "$_pin" \
-    || die "CRIBSHEET_TOOL_VERSION not found in ${_pin#"$ROOT"/} (renamed?); nothing written"
-done
 
 for i in "${!MANIFESTS[@]}"; do write_ver "${MANIFESTS[$i]}" "${TARGETS[$i]}" "$new"; done
 echo "updated ${#MANIFESTS[@]} manifests -> $new"

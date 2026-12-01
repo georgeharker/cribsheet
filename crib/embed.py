@@ -251,6 +251,26 @@ def _install_hint(backend: str) -> str:
     return "pip install fastembed (Python < 3.15), or use st: or m2v:"
 
 
+def _fastembed_or_torch(name: str, cfg: EmbedConfig, device: str | None) -> Embedder:
+    """A `fe:` model through fastembed; where fastembed isn't installed (Python
+    3.15: onnxruntime has no wheels yet), the SAME model through
+    sentence-transformers, keeping the `fe:` identity so an existing store's
+    vectors and embedding cache stay valid. Measured on BAAI/bge-small-en-v1.5:
+    cosine 0.999999 between the two, the same ranking. Neither installed raises
+    ImportError (the caller's hash fallback / refusal applies)."""
+    prefix = _resolve_query_prefix(cfg, name)
+    try:
+        return FastEmbedEmbedder(name, query_prefix=prefix)
+    except ImportError:
+        emb = SentenceTransformerEmbedder(name, device=device, query_prefix=prefix)
+        emb.model_id = f"fe:{name}"  # same model, same vectors: same identity
+        import sys
+
+        print(f"[crib] fastembed isn't installed; embedding fe:{name} through "
+              "sentence-transformers (the same model and vectors)", file=sys.stderr)
+        return emb
+
+
 def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
     """Resolve `cfg.model` to an embedder.
 
@@ -283,12 +303,8 @@ def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
             )
         if backend == "m2v":
             return Model2VecEmbedder(name, query_prefix=_resolve_query_prefix(cfg, name))
-        if backend in ("fe", "fastembed"):
-            return FastEmbedEmbedder(
-                name, query_prefix=_resolve_query_prefix(cfg, name)
-            )
-        # bare model name -> fastembed
-        return FastEmbedEmbedder(model, query_prefix=_resolve_query_prefix(cfg, model))
+        fe_name = name if backend in ("fe", "fastembed") else model  # bare -> fastembed
+        return _fastembed_or_torch(fe_name, cfg, device)
     except ImportError as e:
         import sys
 

@@ -37,14 +37,6 @@ warn() {
 # committed COPY of it, re-synced by scripts/bump-version.sh — never a symlink:
 # marketplace installs copy the plugin subtree into a cache with no repo root,
 # where a ../../ symlink dangles and this hook silently emits nothing.
-# This machine's DECLARED facets (its own facets file) aren't in the shipped
-# directive, which describes crib's own; `crib facets instructions` generates
-# their section here (registry only, no store opened). It must never stall
-# session start: nothing without a facets file; only an executable $CRIB_BIN or
-# the `crib` on PATH, called DIRECTLY (bin/crib would fall back to a `uvx`
-# download when that crib is older than the plugin); capped at 5 s (macOS has no
-# timeout(1)). An older crib without the subcommand prints nothing. The MCP
-# server's own instructions carry the same section.
 # Run "$@" for at most $1 seconds; its stdout only if it finished and succeeded
 # (a hung crib must never hold up the session start).
 _bounded() {
@@ -75,6 +67,16 @@ _version_ge() {
   done
   return 0
 }
+
+# This machine's DECLARED facets (its own facets file) aren't in the shipped
+# directive, which describes crib's own; `crib facets instructions` generates
+# their section here (registry only, no store opened). It must never stall
+# session start: nothing without a facets file; only an executable $CRIB_BIN or
+# the `crib` on PATH, called DIRECTLY (bin/crib would fall back to a `uvx`
+# download when that crib is older than the plugin); capped at 5 s (macOS has no
+# timeout(1)). An older crib without the subcommand prints nothing. The MCP
+# server's own instructions carry the same section.
+
 
 _declared_facets() {
   local ff="${CRIB_FACETS_FILE:-${CRIB_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/crib}/facets.toml}"
@@ -263,7 +265,7 @@ sys.exit(2)
   fi
   # Both wrappers resolve their tool and fetch it when absent, so nothing needs
   # installing by hand: bin/sharedserver (PATH -> standard dirs -> release download),
-  # bin/crib (PATH -> checkout -> uvx). /crib uses bin/crib too, so the CLI and the
+  # bin/crib (override -> checkout -> PATH if new enough -> pinned uvx -> latest). /crib uses bin/crib too, so the CLI and the
   # MCP backend can never disagree about which crib they mean.
   ss="$dir/bin/sharedserver"
   cribbin="$dir/bin/crib"
@@ -272,9 +274,13 @@ sys.exit(2)
   else
     # Say so when bin/crib would fall back to the latest release because the
     # pinned one can't be fetched (it runs in the background below, where its
-    # choice is otherwise invisible). Bounded: a cold fetch must not stall startup.
-    if [[ "$(CRIBSHEET_LAUNCHER_PROBE=1 _bounded 30 "$cribbin")" == latest ]]; then
-      warn 'cribsheet: this plugin'"'"'s pinned cribsheet release could not be fetched; running the latest release instead.'
+    # choice is otherwise invisible). Only when this session starts the backend:
+    # attaching to a running one (sharedserver check: 0 active, 1 grace) needs
+    # no probe. Bounded: a cold fetch must not stall startup.
+    _ss_rc=0; "$ss" check "$NAME" >/dev/null 2>&1 || _ss_rc=$?
+    if [[ "$_ss_rc" -gt 1 ]] \
+        && [[ "$(CRIBSHEET_LAUNCHER_PROBE=1 _bounded 30 "$cribbin")" == latest ]]; then
+      warn 'cribsheet: this plugin'"'"'s pinned cribsheet release could not be fetched; trying the latest release.'
     fi
     "$ss" use "$NAME" --pid "$PPID" --grace-period 1h -- \
       "$cribbin" --mcp --http --host 127.0.0.1 --port 7732 >/dev/null 2>&1 || true

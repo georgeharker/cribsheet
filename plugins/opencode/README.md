@@ -85,7 +85,7 @@ With options (all optional — defaults shown):
 | `name` | `"cribsheet"` | sharedserver instance name |
 | `gracePeriod` | `"1h"` | sharedserver grace period |
 | `logFile` | — | capture crib output (`sharedserver --log-file`) |
-| `crib` | `crib` on PATH, else the checkout, else `uvx --from cribsheet@<this plugin's version> crib` | override the crib command (`$OPENCODE_CRIBSHEET_COMMAND`) |
+| `crib` | the checkout, else `crib` on PATH if at least this plugin's version, else `uvx --from cribsheet@<this plugin's version> crib`, else the latest release with a warning | override the crib command (`$OPENCODE_CRIBSHEET_COMMAND`) |
 | `checkout` | — | cribsheet checkout for `uv run --project` (`$OPENCODE_CRIBSHEET_CHECKOUT`) |
 | `port` | `7732` | HTTP port crib serves on |
 | `host` | `127.0.0.1` | HTTP host crib binds |
@@ -108,8 +108,10 @@ combiner's copy alone. See the main
   [`sharedserver`](https://github.com/georgeharker/sharedserver) and `crib` itself on
   first use if they are not already present, so no Rust toolchain is needed and
   cribsheet need not be installed by hand.
-- To supply your own instead: anything on `PATH`, the `binary` option, or
-  `$SHAREDSERVER_BIN` / `$CRIB_BIN` is used as-is and never silently replaced. A
+- To supply your own instead: the `binary` option or `$SHAREDSERVER_BIN` for
+  sharedserver, and the `crib` option or `$OPENCODE_CRIBSHEET_COMMAND` for crib,
+  are used as given. A `crib` on `PATH` is used only if it is at least this
+  plugin's version; an older one is passed over for the pinned release. A
   `checkout` + `uv` also works for a dev tree.
 
 ## Relationship to the other plugins

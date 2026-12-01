@@ -108,3 +108,37 @@ def test_a_missing_backend_names_its_own_install(monkeypatch, capsys):
     e = build_embedder(EmbedConfig(model="m2v:minishlab/potion-base-8M"))
     assert isinstance(e, HashEmbedder)
     assert "cribsheet[m2v]" in capsys.readouterr().err
+
+
+def test_fe_falls_back_to_the_same_model_through_sentence_transformers(monkeypatch, capsys):
+    """Python 3.15 has no fastembed (onnxruntime): a fe: model loads through
+    sentence-transformers and KEEPS its fe: identity, so a store's vectors and
+    cache stay valid (measured: cosine 0.999999 on bge-small, same ranking)."""
+    import builtins
+    import sys
+    import types
+
+    from crib.embed import SentenceTransformerEmbedder, build_embedder
+
+    real = builtins.__import__
+
+    def no_fastembed(name, *a, **kw):
+        if name == "fastembed" or name.startswith("fastembed."):
+            raise ImportError("no fastembed (Python 3.15)")
+        return real(name, *a, **kw)
+
+    class FakeST:
+        def __init__(self, name, device=None):
+            self.name = name
+
+        def get_embedding_dimension(self):
+            return 384
+
+    monkeypatch.setattr(builtins, "__import__", no_fastembed)
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(SentenceTransformer=FakeST))
+    monkeypatch.setattr("crib.embed._auto_device", lambda: "cpu")
+    e = build_embedder(EmbedConfig(model="fe:BAAI/bge-small-en-v1.5"))
+    assert isinstance(e, SentenceTransformerEmbedder)
+    assert e.model_id == "fe:BAAI/bge-small-en-v1.5" and e.dim == 384
+    assert "through sentence-transformers" in capsys.readouterr().err

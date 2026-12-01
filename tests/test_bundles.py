@@ -749,7 +749,7 @@ def test_listing_drops_old_expiry_fields(trusted, tmp_path):
 def test_seed_splits_frontmatter_as_crib_does(trusted, tmp_path, text):
     """The splitter follows notes.parse: CRLF, a closing fence at EOF, a fence
     line with trailing space. The id is renewed (no collision with the source),
-    --proposed applies, and the body is untouched (re-review of 1c50bf8)."""
+    --proposed applies, and the body is untouched."""
 
     from crib import notes
 
@@ -807,7 +807,7 @@ def test_a_ulid_in_a_title_is_not_a_dangling_reference(trusted, tmp_path):
 
 def test_a_wrapped_title_and_a_commented_status(trusted, tmp_path):
     """A ULID in a folded title's continuation is not a reference; --proposed
-    still applies to `status: active  # comment` (review of the dev6 range)."""
+    still applies to `status: active  # comment`."""
     from crib import notes
 
     ov, _ = _seeded_bundle(trusted, tmp_path)

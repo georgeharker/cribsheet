@@ -203,7 +203,7 @@ def test_only_an_onnx_export_name_is_mapped():
 def test_a_missing_backend_is_said_once_and_remembered(crib, monkeypatch, capsys):
     """Python 3.15 without [st]: building the reranker raises ImportError. It
     is remembered and said ONCE with what fixes it; later lookups don't retry
-    the imports or print again (review of the dev6 range)."""
+    the imports or print again."""
     from crib import retrieve
 
     built: list[str] = []
@@ -238,3 +238,27 @@ def test_a_failing_reranker_is_reported_once(crib, capsys):
     for _ in range(3):
         assert crib._rerank("q", hits) is hits
     assert capsys.readouterr().err.count("reranker failed") == 1
+
+
+def test_a_reranker_that_fails_to_load_never_breaks_a_lookup(crib, monkeypatch, capsys):
+    """Not just a missing package: a model that won't load (offline first run,
+    a hub outage, a bad rerank_model) is remembered and said once, and every
+    lookup keeps the fused order."""
+    from crib import retrieve
+    from crib.store import Hit
+
+    calls: list[str] = []
+
+    def broken(name):
+        calls.append(name)
+        raise OSError("can't reach the model hub")
+
+    monkeypatch.setattr(retrieve, "build_reranker", broken)
+    crib._reranker = None
+    hits = [Hit(id=str(i), document=f"d{i}", metadata={}, score=1.0 - i / 10)
+            for i in range(3)]
+    for _ in range(3):
+        assert crib._rerank("q", hits) is hits
+        assert crib._rerank_code("q", [{"fqname": "m.f", "_score": 1.0}]) is not None
+    assert len(calls) == 1
+    assert capsys.readouterr().err.count("failed to load") == 1

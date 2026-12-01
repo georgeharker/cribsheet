@@ -1774,6 +1774,13 @@ class Crib:
                     "[retrieve] rerank = false to silence this.",
                     file=sys.stderr,
                 )
+            except Exception as e:  # noqa: BLE001 — a lookup never fails on the reranker
+                # the model wouldn't load (offline first run, a hub outage, a bad
+                # rerank_model): remembered too, so lookups keep the fused order
+                self._reranker = False
+                print(f"[crib] reranker {self.config.retrieve.rerank_model!r} failed "
+                      f"to load ({type(e).__name__}: {e}); lookups use the fused "
+                      "order until crib restarts.", file=sys.stderr)
         return self._reranker or None
 
     def _rerank(self, query: str, hits: list[Hit]) -> list[Hit]:

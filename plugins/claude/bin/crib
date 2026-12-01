@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Resolve the `crib` CLI, fetching it if absent.
 #   1. $CRIB_BIN
-#   2. PATH (skipping ourselves to avoid recursion), when new enough
-#   3. uv run --project $CRIBSHEET_DEV, for a checkout
+#   2. uv run --project $CRIBSHEET_DEV, for a checkout
+#   3. PATH (skipping ourselves to avoid recursion), when at least this plugin's version
 #   4. uvx cribsheet@<this plugin's version>
+#   5. uvx cribsheet (the latest), if that pinned release can't be fetched
+# The same order as the Pi and OpenCode plugins (and svg-mcp's and mcp-combiner's):
+# overrides first, then an installed binary only if new enough, then the pin.
 #
 # Used by BOTH the SessionStart hook (to serve the MCP backend) and the /crib command
 # (which shells out to the CLI, not MCP — so a uvx-only install would otherwise leave
@@ -56,6 +59,11 @@ if [ -n "${CRIB_BIN:-}" ] && [ -x "$CRIB_BIN" ]; then
   _run override "$CRIB_BIN" "$@"
 fi
 
+# A checkout, when explicitly pointed at one.
+if [ -n "${CRIBSHEET_DEV:-}" ] && [ -d "${CRIBSHEET_DEV}" ] && command -v uv >/dev/null 2>&1; then
+  _run checkout uv run --project "$CRIBSHEET_DEV" crib "$@"
+fi
+
 # A crib on PATH wins when it is at least the version this plugin ships against — the
 # user's own `uv tool install cribsheet`, and no fetch. Too old and we fall through to
 # the pinned release rather than limp.
@@ -64,11 +72,6 @@ if _real="$(command -v crib 2>/dev/null)" && [ -x "$_real" ] && [ "$_real" != "$
   if [ -z "$_ver" ] || { [ -n "$_pv" ] && _version_ge "$_pv" "$_ver"; }; then
     _run path "$_real" "$@"
   fi
-fi
-
-# A checkout, when explicitly pointed at one.
-if [ -n "${CRIBSHEET_DEV:-}" ] && [ -d "${CRIBSHEET_DEV}" ] && command -v uv >/dev/null 2>&1; then
-  _run checkout uv run --project "$CRIBSHEET_DEV" crib "$@"
 fi
 
 if ! command -v uvx >/dev/null 2>&1; then

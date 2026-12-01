@@ -198,6 +198,9 @@ def test_the_hash_fallback_is_not_cached_under_the_real_model(tmp_path, monkeypa
         raise ImportError("fastembed is not installed")
 
     monkeypatch.setattr(embed_mod, "FastEmbedEmbedder", no_backend)
+    # no backend at all: a fe: model would otherwise load through
+    # sentence-transformers (the same model) before falling back to hash
+    monkeypatch.setattr(embed_mod, "SentenceTransformerEmbedder", no_backend)
     cfg = EmbedConfig(model="fe:BAAI/bge-small-en-v1.5", dim=256)
     built = build_embedder(cfg, stored_dim=None)  # empty store -> fallback allowed
     assert isinstance(built, HashEmbedder)

@@ -2069,8 +2069,10 @@ def cmd_info(as_json: bool) -> None:
             "rerank_model": config.retrieve.rerank_model,
             # a cross-encoder runs on fastembed (ONNX) or sentence-transformers
             # (torch); with neither, lookups use the fused order
-            "rerank_available": backends["fastembed"]
-            or backends["sentence_transformers"],
+            "rerank_available": (
+                importlib.util.find_spec("transformers") is not None
+                if "qwen" in config.retrieve.rerank_model.lower()  # an LM judge
+                else backends["fastembed"] or backends["sentence_transformers"]),
         },
         "store": config.store.backend
         + (f" ({config.duckdb.mode})" if config.store.backend == "duckdb" else ""),

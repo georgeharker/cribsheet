@@ -24,7 +24,7 @@
 // — see mcp.json.example and the README; static, and unnecessary when combiner-served.
 // The sharedserver resolution is ported faithfully from plugins/opencode/src/index.ts.
 
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -103,26 +103,40 @@ function combinerServes(name: string): boolean {
 
 // ── crib command resolution (mirrors the OpenCode plugin) ──────────
 
-type Command = { cmd: string; args: string[]; warning?: string }
+type Command = { cmd: string; args: string[]; uvx?: boolean }
 
 function onPath(cmd: string): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env: process.env }).status === 0
 }
 
-/** Can uvx fetch and run the pinned release? Probed once per process (it also
- *  warms uv's cache, so the real start is a cache hit), at most 60 s. */
-let pinnedOk: boolean | undefined
-function pinnedFetchable(env: NodeJS.ProcessEnv): boolean {
-    if (pinnedOk === undefined) {
-        const r = spawnSync("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
-            { stdio: "ignore", env, timeout: 60_000 })
-        pinnedOk = r.status === 0
-    }
-    return pinnedOk
+/** The uvx route as one command: run the pinned release, or, if it can't be
+ *  fetched, the latest with a warning on stderr. The decision happens in the
+ *  launched process (as the Claude plugin's bin/crib does), so the plugin never
+ *  blocks on uvx, and a slow fetch is just slow, never mistaken for a failure. */
+const UVX_LAUNCH =
+    'pin="$1"; shift; ' +
+    'if uvx --from "cribsheet@$pin" crib --version >/dev/null 2>&1; then ' +
+    'exec uvx --from "cribsheet@$pin" crib "$@"; fi; ' +
+    'echo "cribsheet: cribsheet@$pin could not be fetched; trying the latest release" >&2; ' +
+    'exec uvx --from cribsheet crib "$@"'
+
+/** In the background, without blocking: say so when the pinned release can't
+ *  be fetched (the launched command then tries the latest). Only worth asking
+ *  when this plugin is starting the server, not attaching to a running one. */
+function warnIfPinUnfetchable(env: NodeJS.ProcessEnv, warn: (msg: string) => void): void {
+    const child = spawn("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
+        { stdio: "ignore", env })
+    child.on("error", () => {})
+    child.on("exit", (code, signal) => {
+        if (code !== 0 && signal === null) {
+            warn(`cribsheet@${CRIBSHEET_TOOL_VERSION} could not be fetched; trying the latest release`)
+        }
+    })
+    child.unref()
 }
 
 /** The dotted-numeric prefix of a version, at most three parts
- *  (0.28.0-dev9 -> [0, 28, 0]). Kept in diff with svg-mcp's plugins. */
+ *  (0.28.0-dev9 -> [0, 28, 0]). The same code as svg-mcp's plugins: keep them in sync. */
 function numericPrefix(version: string): number[] {
     const head = version.match(/^[0-9.]*/)?.[0] ?? ""
     return head.split(".").slice(0, 3).map((part) => Number.parseInt(part, 10) || 0)
@@ -140,9 +154,10 @@ function versionGe(have: string, want: string): boolean {
     return true
 }
 
-/** True when a `crib` on PATH reports at least `want` (any version when `want` is empty). */
+/** True when a `crib` on PATH reports at least `want` (any version when `want` is empty);
+ *  a crib that doesn't answer within 5 s doesn't count. */
 function installedNewEnough(want: string): boolean {
-    const r = spawnSync("crib", ["--version"], { stdio: "pipe", env: process.env, encoding: "utf8" })
+    const r = spawnSync("crib", ["--version"], { stdio: "pipe", timeout: 5000, env: process.env, encoding: "utf8" })
     if (r.error || r.status !== 0) return false
     const have = (r.stdout ?? "").trim().split(/\s+/).pop() ?? ""
     return !want || (have !== "" && versionGe(have, want))
@@ -180,8 +195,8 @@ function declaredFacetsSection(
     return declaredFacets
 }
 
-/** Resolve how to invoke crib, by the rule every plugin in cribsheet and
- *  svg-mcp follows (George, 2026-11-30): an explicit override (env command,
+/** Resolve how to invoke crib, by the rule every plugin in cribsheet,
+ *  svg-mcp and mcp-combiner follows: an explicit override (env command,
  *  then a checkout) → a `crib` on PATH ONLY if its --version is at least this
  *  plugin's pin → (with `fetch`) the pinned `uvx --from cribsheet@<pin> crib`.
  *  The same rule as the Claude plugin's bin/crib. Returns the base command;
@@ -197,20 +212,12 @@ function resolveCrib(fetch = true): Command | undefined {
     // else may run (fetch = false): an old crib would lag the plugin's server,
     // skill and facets.
     if (installedNewEnough(CRIBSHEET_TOOL_VERSION)) return { cmd: "crib", args: [] }
-    // Nothing installed: the pinned release through uvx (cached after one
-    // fetch); if that release can't be fetched (a failed PyPI publish, say),
-    // the latest with a warning rather than no server (George, 2026-11-30: in
-    // every plugin, as bin/crib and mcp-combiner do). Never for a helper that
-    // must not wait on a download (`fetch = false`).
+    // Nothing installed: the pinned release through uvx, or the latest if
+    // that release can't be fetched (a failed PyPI publish, say), decided by
+    // the launched command itself (UVX_LAUNCH). Never for a helper that must
+    // not wait on a download (`fetch = false`).
     if (fetch && onPath("uvx")) {
-        if (pinnedFetchable(process.env)) {
-            return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib"] }
-        }
-        return {
-            cmd: "uvx",
-            args: ["--from", "cribsheet", "crib"],
-            warning: `cribsheet@${CRIBSHEET_TOOL_VERSION} could not be fetched; running the latest release instead`,
-        }
+        return { cmd: "sh", args: ["-c", UVX_LAUNCH, "crib-launcher", CRIBSHEET_TOOL_VERSION], uvx: true }
     }
     return undefined
 }
@@ -386,7 +393,6 @@ export default function cribsheet(pi: ExtensionAPI): void {
             )
             return
         }
-        if (crib.warning) log("warn", crib.warning)
 
         const port = env("PI_CRIBSHEET_PORT") ?? String(DEFAULT_PORT)
         const host = env("PI_CRIBSHEET_HOST") ?? DEFAULT_HOST
@@ -407,6 +413,11 @@ export default function cribsheet(pi: ExtensionAPI): void {
         const logFile = env("PI_CRIBSHEET_LOG")
         if (logFile && logFile !== "none") useArgs.push("--log-file", logFile)
         useArgs.push("--", crib.cmd, ...crib.args, ...serve)
+
+        // Starting it (not attaching to a running one) through uvx: check the pin
+        // in the background, so a fallback to the latest is said, not silent.
+        const running = [0, 1].includes(spawnSync(binary, ["check", name], { stdio: "ignore" }).status ?? -1)
+        if (crib.uvx && !running) warnIfPinUnfetchable(process.env, (m) => log("warn", m))
 
         installProcessCleanup()
         const result = spawnSync(binary, useArgs, {
