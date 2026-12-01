@@ -33,6 +33,8 @@ version has no heading here.
   `bump-version.sh --dry-run` checks the version pins too; `crib info`
   accounts for a Qwen reranker. Tests drive the built Pi and OpenCode
   resolvers.
+- `crib skills status` says when a copy is managed by mcp-combiner and that
+  cribsheet leaves it alone (synced with svg-mcp's installer).
 
 ### Changed
 
