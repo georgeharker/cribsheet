@@ -9,6 +9,98 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.29.0] - 2026-12-01
+
+The first stable release since 0.27.0. The detail is in the dev sections below
+(0.28.0-dev1 to 0.29.0-dev1) and in this section's own entries; in summary:
+
+- **Sandboxed review.** Confined mode (`crib --root DIR`), bundles (`crib bundle
+  create|list|delete|seed`: a disposable crib root for a sandbox, with
+  read-only context projects and a writable overlay, seeded back into a real
+  project when the work is worth keeping), per-project read-only overrides
+  (`--writable`), transient projects that delete themselves on expiry, and a
+  phased re-index. Hardened over several security review rounds.
+- **The `crib-memory` skill.** The full guidance is a skill the server serves
+  and `crib skills install` (or `/cribsheet:skill`, `/crib skill`) installs;
+  the always-on directive, now `DIRECTIVE.md` (formerly `CLAUDE.md.example`),
+  keeps the cues, with the plan and design ones kept strong.
+- **Python 3.15.** crib installs and runs there: the reranker and `fe:`
+  embedders fall back to the same models through sentence-transformers
+  (`[st]`), with a new `m2v:` (model2vec) embedder that needs no runtime.
+- **Plugins.** Pi injects its directive as a prompt section; every plugin
+  (Claude, Pi, OpenCode) finds crib by one rule and falls back to the latest
+  release if its pinned one can't be fetched, without blocking startup; the
+  Claude hook always exits 0 and always emits its directive.
+- **Status and operations.** `crib status` is coloured, says what background
+  work is doing and when the next scheduled delete is; `crib project delete`
+  runs in the daemon so its warm state goes too.
+- **Requires fastmcp 4.2.6 or newer.**
+
+
+### Changed
+
+- **When the pinned release can't be fetched, every plugin tries the latest
+  release, with a warning**, instead of starting no server (a failed PyPI
+  publish, say). Pi and OpenCode launch the pinned release through one command
+  that makes that choice itself, so the plugin never waits on uvx and a slow
+  fetch is just slow; the warning comes from a background check, made only
+  when the plugin starts the server. The Claude plugin's `bin/crib` already
+  fell back; the session-start hook now asks it which route it would take
+  (`CRIBSHEET_LAUNCHER_PROBE=1`) when it starts the server and warns in the
+  session when it's the latest. That check is capped at 5 s: on the first
+  session after an upgrade (a cold cache) the hook may wait that long, while
+  the fetch carries on in the background.
+- **One order for finding crib in every plugin**: an override, then a
+  configured checkout, then a `crib` on PATH only if it is at least the
+  plugin's version (its `--version` is given 5 s), then the pinned release.
+  `bin/crib` tried PATH before the checkout. It now considers every `crib` on
+  PATH, skipping itself by file identity (a symlink to it included), so the
+  plugin's own `bin/` ahead of the real install can't hide it; and when there
+  is no new-enough `crib` and no `uvx`, the session says the backend won't
+  start and how to fix it (it used to fail silently in the background).
+- `/cribsheet:skill` runs `bin/crib skills --target claude <your arguments>`:
+  the default target comes first, so a target you type wins; the
+  `crib-skills` wrapper is gone. `crib skills status` says when a copy is
+  managed by mcp-combiner and that cribsheet leaves it alone. Both synced
+  with svg-mcp.
+
+### Fixed
+
+- **A reranker that fails to load no longer breaks lookups.** Any load
+  failure (an offline first run, a model-hub outage, a bad `rerank_model`),
+  not just a missing package, is said once and lookups keep the fused order
+  until crib restarts. (A regression in 0.28.0-dev9.)
+- **`fe:` embedders work on Python 3.15**, where fastembed isn't available,
+  through sentence-transformers (`[st]`) with the same model name, and crib
+  warns at startup to set `[embed] model = "st:<model>"`. A `BAAI/bge-*`
+  model keeps its vectors (the same vectors: measured on bge-small, cosine
+  0.999999, the same ranking); any other model is re-embedded once under
+  `st:<model>`. A model sentence-transformers can't load either takes the
+  usual no-backend path (hash on an empty store, a refusal naming the fix on
+  one with vectors) rather than failing startup.
+- When sentence-transformers is installed but a model won't load in it, the
+  startup message gives the real reason and a fix that applies, instead of
+  telling you to install a package that is already installed.
+- The Claude launcher passes piped input (a note body for `crib note store -`
+  or `note edit`) through to crib intact when it finds crib on PATH.
+- The plugin READMEs describe the resolution order; OpenCode checks that a
+  configured checkout exists; `bump-version.sh --dry-run` checks the version
+  pins too; `crib info` accounts for a Qwen reranker.
+
+### Documentation
+
+- README: a "The crib-memory skill" section on getting the skill without
+  mcp-combiner (`crib skills install|uninstall|status [--target
+  claude|agents|all]`, `/cribsheet:skill`, `/crib skill`, where each target
+  installs, and that it loads from the next session), and what the combiner
+  does instead. The Pi and OpenCode plugin READMEs say the same for their
+  client.
+
+### Internal
+
+- CI builds the Pi and OpenCode plugins, so the tests that drive their built
+  resolvers and launch command run there.
+
 ## [0.29.0-dev1] - 2026-11-30
 
 ### Changed
