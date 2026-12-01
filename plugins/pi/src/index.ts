@@ -44,7 +44,7 @@ const DEFAULT_PORT = 7732
 // (`uvx --from cribsheet@<v> crib`): the plugin's own version, kept in step by
 // scripts/bump-version.sh (sync_pin), so the server and the crib-memory skill
 // match the plugin, as the Claude plugin's bin/crib already does.
-const CRIBSHEET_TOOL_VERSION = "0.29.0"
+const CRIBSHEET_TOOL_VERSION = "0.29.1"
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_NAME = "cribsheet"
 const DEFAULT_GRACE = "1h"

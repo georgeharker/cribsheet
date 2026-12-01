@@ -9,6 +9,20 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.29.1] - 2026-12-01
+
+### Fixed
+
+- **The Claude launcher fails loudly when there is no way to run crib.** With
+  neither a usable `crib` nor `uvx`, 0.29.0's launcher exited 0 in silence
+  (the server launch and `/cribsheet:skill` failed without saying why); it
+  now prints the fix (install uv, or `uv tool install cribsheet`) and exits
+  127 again. The session-start warning was unaffected.
+- A `crib` on PATH that can't report its version is never used, even when
+  the plugin's own version can't be read; its version check reads no input.
+- Pi and OpenCode give their remaining startup checks (a binary on PATH, the
+  sharedserver state) a 5 s limit.
+
 ## [0.29.0] - 2026-12-01
 
 The first stable release since 0.27.0. The detail is in the dev sections below
