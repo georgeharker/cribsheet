@@ -9,7 +9,33 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
-## [Unreleased]
+## [0.29.0] - 2026-12-01
+
+The first stable release since 0.27.0. The detail is in the dev sections below
+(0.28.0-dev1 to 0.29.0-dev1) and in this section's own entries; in summary:
+
+- **Sandboxed review.** Confined mode (`crib --root DIR`), bundles (`crib bundle
+  create|list|delete|seed`: a disposable crib root for a sandbox, with
+  read-only context projects and a writable overlay, seeded back into a real
+  project when the work is worth keeping), per-project read-only overrides
+  (`--writable`), transient projects that delete themselves on expiry, and a
+  phased re-index. Hardened over several security review rounds.
+- **The `crib-memory` skill.** The full guidance is a skill the server serves
+  and `crib skills install` (or `/cribsheet:skill`, `/crib skill`) installs;
+  the always-on directive, now `DIRECTIVE.md` (formerly `CLAUDE.md.example`),
+  keeps the cues, with the plan and design ones kept strong.
+- **Python 3.15.** crib installs and runs there: the reranker and `fe:`
+  embedders fall back to the same models through sentence-transformers
+  (`[st]`), with a new `m2v:` (model2vec) embedder that needs no runtime.
+- **Plugins.** Pi injects its directive as a prompt section; every plugin
+  (Claude, Pi, OpenCode) finds crib by one rule and falls back to the latest
+  release if its pinned one can't be fetched, without blocking startup; the
+  Claude hook always exits 0 and always emits its directive.
+- **Status and operations.** `crib status` is coloured, says what background
+  work is doing and when the next scheduled delete is; `crib project delete`
+  runs in the daemon so its warm state goes too.
+- **Requires fastmcp 4.2.6 or newer.**
+
 
 ### Changed
 
