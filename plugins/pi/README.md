@@ -52,6 +52,18 @@ cp plugins/pi/mcp.json.example ~/.config/mcp/mcp.json   # standalone only
 
 Build-free live dev: `pi -e ./plugins/pi/src/index.ts`.
 
+## The crib-memory skill
+
+`/crib skill` installs crib's full guidance, the `crib-memory` skill, into
+`~/.agents/skills`, which Pi reads; `/crib skill status` and `/crib skill
+uninstall` check or remove it. It loads from the next Pi session. It runs the
+crib CLI found the usual way (a configured command or checkout, a `crib` on
+PATH at least this plugin's version, else the pinned release through `uvx`),
+so the skill matches the plugin. Behind mcp-combiner you don't need this: Pi
+loads the combiner's copy live in each chat, and `/crib skill` leaves that
+copy alone. See the main
+[README](https://github.com/georgeharker/cribsheet#the-crib-memory-skill).
+
 ## Configuration
 
 `PI_CRIBSHEET_*` env namespace (mirrors the OpenCode plugin's `OPENCODE_CRIBSHEET_*`):

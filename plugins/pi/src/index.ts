@@ -103,10 +103,22 @@ function combinerServes(name: string): boolean {
 
 // ── crib command resolution (mirrors the OpenCode plugin) ──────────
 
-type Command = { cmd: string; args: string[] }
+type Command = { cmd: string; args: string[]; warning?: string }
 
 function onPath(cmd: string): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env: process.env }).status === 0
+}
+
+/** Can uvx fetch and run the pinned release? Probed once per process (it also
+ *  warms uv's cache, so the real start is a cache hit), at most 60 s. */
+let pinnedOk: boolean | undefined
+function pinnedFetchable(env: NodeJS.ProcessEnv): boolean {
+    if (pinnedOk === undefined) {
+        const r = spawnSync("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
+            { stdio: "ignore", env, timeout: 60_000 })
+        pinnedOk = r.status === 0
+    }
+    return pinnedOk
 }
 
 /** The dotted-numeric prefix of a version, at most three parts
@@ -186,10 +198,19 @@ function resolveCrib(fetch = true): Command | undefined {
     // skill and facets.
     if (installedNewEnough(CRIBSHEET_TOOL_VERSION)) return { cmd: "crib", args: [] }
     // Nothing installed: the pinned release through uvx (cached after one
-    // fetch). Not for a per-turn helper that must never wait on a download
-    // (`fetch = false`: the declared-facets section).
+    // fetch); if that release can't be fetched (a failed PyPI publish, say),
+    // the latest with a warning rather than no server (George, 2026-11-30: in
+    // every plugin, as bin/crib and mcp-combiner do). Never for a helper that
+    // must not wait on a download (`fetch = false`).
     if (fetch && onPath("uvx")) {
-        return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib"] }
+        if (pinnedFetchable(process.env)) {
+            return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib"] }
+        }
+        return {
+            cmd: "uvx",
+            args: ["--from", "cribsheet", "crib"],
+            warning: `cribsheet@${CRIBSHEET_TOOL_VERSION} could not be fetched; running the latest release instead`,
+        }
     }
     return undefined
 }
@@ -365,6 +386,7 @@ export default function cribsheet(pi: ExtensionAPI): void {
             )
             return
         }
+        if (crib.warning) log("warn", crib.warning)
 
         const port = env("PI_CRIBSHEET_PORT") ?? String(DEFAULT_PORT)
         const host = env("PI_CRIBSHEET_HOST") ?? DEFAULT_HOST

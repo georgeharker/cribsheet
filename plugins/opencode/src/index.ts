@@ -169,6 +169,18 @@ function onPath(cmd: string, env: NodeJS.ProcessEnv): boolean {
     return spawnSync(cmd, ["--version"], { stdio: "ignore", env }).status === 0
 }
 
+/** Can uvx fetch and run the pinned release? Probed once per process (it also
+ *  warms uv's cache, so the real start is a cache hit), at most 60 s. */
+let pinnedOk: boolean | undefined
+function pinnedFetchable(env: NodeJS.ProcessEnv): boolean {
+    if (pinnedOk === undefined) {
+        const r = spawnSync("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
+            { stdio: "ignore", env, timeout: 60_000 })
+        pinnedOk = r.status === 0
+    }
+    return pinnedOk
+}
+
 /** The dotted-numeric prefix of a version, at most three parts
  *  (0.28.0-dev9 -> [0, 28, 0]). Kept in diff with svg-mcp's plugins. */
 function numericPrefix(version: string): number[] {
@@ -198,7 +210,7 @@ function installedNewEnough(want: string, env: NodeJS.ProcessEnv): boolean {
 
 // ── crib command resolution (mirrors the CC hook: `crib` on PATH) ──
 
-type Command = { cmd: string; args: string[] }
+type Command = { cmd: string; args: string[]; warning?: string }
 
 function splitArgs(value: string | undefined): string[] {
     if (!value) return []
@@ -260,10 +272,19 @@ function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Comma
     // may run (fetch = false): an old crib would lag the plugin's server and facets.
     if (installedNewEnough(CRIBSHEET_TOOL_VERSION, env)) return { cmd: "crib", args: extra }
     // Nothing installed: the pinned release through uvx (cached after one
-    // fetch). Not for the declared-facets section, which must never wait on a
-    // download (`fetch = false`).
+    // fetch); if that release can't be fetched (a failed PyPI publish, say),
+    // the latest with a warning rather than no server (George, 2026-11-30: in
+    // every plugin, as bin/crib and mcp-combiner do). Never for a helper that
+    // must not wait on a download (`fetch = false`).
     if (fetch && onPath("uvx", env)) {
-        return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", ...extra] }
+        if (pinnedFetchable(env)) {
+            return { cmd: "uvx", args: ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", ...extra] }
+        }
+        return {
+            cmd: "uvx",
+            args: ["--from", "cribsheet", "crib", ...extra],
+            warning: `cribsheet@${CRIBSHEET_TOOL_VERSION} could not be fetched; running the latest release instead`,
+        }
     }
     return undefined
 }
@@ -507,6 +528,7 @@ const CribsheetPlugin: Plugin = async ({ client }, options) => {
             "`crib`/`checkout`, or $OPENCODE_CRIBSHEET_COMMAND / $OPENCODE_CRIBSHEET_CHECKOUT"
         log("error", msg); toast("error", msg); return hooks
     }
+    if (crib.warning) { log("warn", crib.warning); toast("warning", crib.warning) }
 
     // Assemble: crib [extra args] --mcp --http --host <host> --port <port>
     const serve = ["--mcp", "--http", "--host", host, "--port", String(port)]

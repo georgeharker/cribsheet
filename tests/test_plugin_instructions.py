@@ -68,3 +68,38 @@ def test_version_line_is_what_the_launchers_parse(capsys) -> None:
     assert done.value.code == 0
     line = capsys.readouterr().out.strip()
     assert line.startswith("crib ") and len(line.split()) == 2, line
+
+
+@pytest.mark.parametrize(
+    ("stubs", "route"),
+    [
+        ({"uvx": "exit 0"}, "pinned"),
+        ({"uvx": 'case "$*" in *"cribsheet@"*) exit 1;; esac\nexit 0'}, "latest"),
+        ({"uvx": "exit 0", "crib": 'echo "crib 9.0.0"'}, "path"),
+        ({"uvx": "exit 0", "crib": 'echo "crib 0.1.0"'}, "pinned"),  # too old: skipped
+    ],
+)
+def test_the_claude_launcher_reports_its_route(tmp_path, stubs, route) -> None:
+    """bin/crib with CRIBSHEET_LAUNCHER_PROBE=1 prints the route it would take
+    instead of running; the SessionStart hook warns when that is `latest` (the
+    pinned release couldn't be fetched)."""
+    import os
+    import shutil
+    import subprocess
+
+    plug = tmp_path / "plug"
+    (plug / "bin").mkdir(parents=True)
+    (plug / ".claude-plugin").mkdir()
+    shutil.copy(ROOT / "plugins" / "claude" / "bin" / "crib", plug / "bin" / "crib")
+    (plug / ".claude-plugin" / "plugin.json").write_text('{"version": "0.29.0-dev1"}')
+    sb = tmp_path / "stubs"
+    sb.mkdir()
+    for name, body in stubs.items():
+        (sb / name).write_text(f"#!/bin/sh\n{body}\n")
+        (sb / name).chmod(0o755)
+    env = {"HOME": str(tmp_path), "PATH": f"{sb}:/usr/bin:/bin",
+           "CLAUDE_PLUGIN_ROOT": str(plug), "CRIBSHEET_LAUNCHER_PROBE": "1"}
+    done = subprocess.run(["bash", str(plug / "bin" / "crib"), "--mcp"], env=env,
+                          capture_output=True, text=True, timeout=30)
+    assert done.stdout.strip() == route, done.stderr
+    assert os.path.exists(plug / "bin" / "crib")

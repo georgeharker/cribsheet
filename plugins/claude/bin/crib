@@ -41,9 +41,19 @@ _version_ge() {
 
 _ver="$(_plugin_version || true)"
 
+# CRIBSHEET_LAUNCHER_PROBE=1: print which route this launcher would take
+# (override, path, checkout, pinned, latest) and exit, instead of running crib.
+# The SessionStart hook asks this so it can warn when the pinned release can't be
+# fetched, without duplicating these rules.
+_run() { # _run <route> <command...>
+  local route="$1"; shift
+  if [ -n "${CRIBSHEET_LAUNCHER_PROBE:-}" ]; then echo "$route"; exit 0; fi
+  exec "$@"
+}
+
 # Explicit override is never second-guessed.
 if [ -n "${CRIB_BIN:-}" ] && [ -x "$CRIB_BIN" ]; then
-  exec "$CRIB_BIN" "$@"
+  _run override "$CRIB_BIN" "$@"
 fi
 
 # A crib on PATH wins when it is at least the version this plugin ships against — the
@@ -52,13 +62,13 @@ fi
 if _real="$(command -v crib 2>/dev/null)" && [ -x "$_real" ] && [ "$_real" != "$0" ]; then
   _pv="$("$_real" --version 2>/dev/null | awk '{print $NF}')"
   if [ -z "$_ver" ] || { [ -n "$_pv" ] && _version_ge "$_pv" "$_ver"; }; then
-    exec "$_real" "$@"
+    _run path "$_real" "$@"
   fi
 fi
 
 # A checkout, when explicitly pointed at one.
 if [ -n "${CRIBSHEET_DEV:-}" ] && [ -d "${CRIBSHEET_DEV}" ] && command -v uv >/dev/null 2>&1; then
-  exec uv run --project "$CRIBSHEET_DEV" crib "$@"
+  _run checkout uv run --project "$CRIBSHEET_DEV" crib "$@"
 fi
 
 if ! command -v uvx >/dev/null 2>&1; then
@@ -76,6 +86,6 @@ fi
 # uvx caches, so this is one fetch and a cache hit thereafter. Pinned to this plugin's
 # version; if that exact release is missing, fall back to latest rather than fail.
 if [ -n "$_ver" ] && uvx --from "cribsheet@${_ver}" crib --version >/dev/null 2>&1; then
-  exec uvx --from "cribsheet@${_ver}" crib "$@"
+  _run pinned uvx --from "cribsheet@${_ver}" crib "$@"
 fi
-exec uvx --from cribsheet crib "$@"
+_run latest uvx --from cribsheet crib "$@"

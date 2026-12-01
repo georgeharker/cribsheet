@@ -91,6 +91,17 @@ With options (all optional — defaults shown):
 | `host` | `127.0.0.1` | HTTP host crib binds |
 | `notify` | `true` | show TUI toasts for attach/health outcomes |
 
+## The crib-memory skill
+
+OpenCode reads Agent Skills from `~/.claude/skills` and `~/.agents/skills`.
+This plugin has no slash command for crib's skill: install it once with the
+crib CLI, `crib skills install --target agents` (or `--target claude`); `crib
+skills status` and `crib skills uninstall` check or remove it. It loads from
+the next OpenCode session. Behind mcp-combiner you don't need this: the
+combiner syncs the skill at session start, and `crib skills` leaves the
+combiner's copy alone. See the main
+[README](https://github.com/georgeharker/cribsheet#the-crib-memory-skill).
+
 ## Requirements
 
 - `curl` and [`uv`](https://docs.astral.sh/uv/) — **nothing else**. The plugin fetches

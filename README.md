@@ -154,14 +154,8 @@ directive every plugin injects) into your global `$CLAUDE_CONFIG_DIR/CLAUDE.md`,
 or your client's equivalent: it is what keeps the habit in context (tool
 descriptions alone load too late to form it).
 
-The directive is short: it names the cues. The detail behind them (verb tables,
-decision deps and taint, the plan facet, importing a doc) is the **`crib-memory`
-skill**. The server serves it (`skill://crib-memory/SKILL.md`; behind
-mcp-combiner, `skill://cribsheet/crib-memory/SKILL.md`, which the combiner
-installs for you). Without the combiner, install it yourself: `/cribsheet:skill`
-in Claude Code, `/crib skill` in Pi, or `crib skills install [--target
-claude|agents]` (`uninstall` and `status` too). A copy mcp-combiner manages, or
-one cribsheet didn't install, is left alone.
+The directive names the cues; the detail is the `crib-memory` skill (see
+[The crib-memory skill](#the-crib-memory-skill)).
 
 **3 — Set up generation (recommended).** crib uses an LLM to write a one-line
 description and search keywords for every code symbol, and optional summaries of
@@ -233,6 +227,37 @@ That's the loop: **store what's worth keeping, look it up by meaning, onboard a 
 and explore it by concept, and settle a decision where the graph can tell you later
 what depends on it.** An agent that hits an unindexed repo self-diagnoses toward
 `project setup`, runs it, and carries on.
+
+## The crib-memory skill
+
+The always-on directive is short: it names the cues. The detail behind them
+(verb tables, how decision deps and taint work, the plan facet, importing a
+doc, learnings) is the **`crib-memory`** skill, shipped inside the cribsheet
+package. The server serves it (`skill://crib-memory/SKILL.md`) to clients that
+read MCP skills.
+
+**Without mcp-combiner**, install it into your client's skills folder yourself:
+
+| how | where it installs |
+|---|---|
+| `/cribsheet:skill` in Claude Code | `$CLAUDE_CONFIG_DIR/skills`, else `~/.claude/skills` |
+| `/crib skill` in Pi | `~/.agents/skills` |
+| `crib skills install --target claude` | as `/cribsheet:skill` |
+| `crib skills install --target agents` | `~/.agents/skills` (Pi, OpenCode and other Agent Skills clients) |
+| `crib skills install` (`--target all`, the default) | both |
+
+`crib skills uninstall` and `crib skills status` take the same `--target`, and
+the slash commands take the same actions (`/cribsheet:skill status`,
+`/crib skill uninstall`). OpenCode has no slash command for it: run
+`crib skills install`, since OpenCode reads both folders. A newly installed or
+updated skill loads from the client's **next session**. Each install carries an
+`.installed-by` marker, so `crib skills` only ever updates or removes its own
+copy.
+
+**Behind mcp-combiner**, the combiner handles the skill for you: it appears as
+`skill://cribsheet/crib-memory/SKILL.md`; Pi loads it live in each chat, and
+Claude Code and OpenCode get it synced at session start. The standalone
+installer leaves the combiner's copy alone.
 
 ## The surface
 

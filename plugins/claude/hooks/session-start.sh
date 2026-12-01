@@ -270,6 +270,12 @@ sys.exit(2)
   if [[ ! -x "$ss" || ! -x "$cribbin" ]]; then
     warn 'cribsheet: a bundled wrapper under bin/ is missing or not executable — the crib MCP backend will not start.'
   else
+    # Say so when bin/crib would fall back to the latest release because the
+    # pinned one can't be fetched (it runs in the background below, where its
+    # choice is otherwise invisible). Bounded: a cold fetch must not stall startup.
+    if [[ "$(CRIBSHEET_LAUNCHER_PROBE=1 _bounded 30 "$cribbin")" == latest ]]; then
+      warn 'cribsheet: this plugin'"'"'s pinned cribsheet release could not be fetched; running the latest release instead.'
+    fi
     "$ss" use "$NAME" --pid "$PPID" --grace-period 1h -- \
       "$cribbin" --mcp --http --host 127.0.0.1 --port 7732 >/dev/null 2>&1 || true
   fi

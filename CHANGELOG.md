@@ -9,6 +9,30 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Changed
+
+- **Pi and OpenCode fall back to the latest release if the pinned one can't
+  be fetched** (a failed PyPI publish, say), with a warning, rather than
+  starting no server; as the Claude plugin's `bin/crib` and mcp-combiner do
+  (George: every plugin). The pinned release is probed once per process, at
+  most 60 s, which also warms uv's cache.
+- **The Claude plugin says when it falls back to the latest release.**
+  `bin/crib` already ran the latest release when the pinned one couldn't be
+  fetched, silently (it starts in the background). The session-start hook now
+  asks it which route it would take (`CRIBSHEET_LAUNCHER_PROBE=1`, a 30 s
+  limit) and shows a warning in the session when it's the latest.
+
+### Documentation
+
+- README: a "The crib-memory skill" section on getting the skill without
+  mcp-combiner (`crib skills install|uninstall|status [--target
+  claude|agents|all]`, `/cribsheet:skill`, `/crib skill`, where each target
+  installs, and that it loads from the next session), and what the combiner
+  does instead. The Pi and OpenCode plugin READMEs say the same for their
+  client.
+
 ## [0.29.0-dev1] - 2026-11-30
 
 ### Changed
