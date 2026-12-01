@@ -103,3 +103,42 @@ def test_the_claude_launcher_reports_its_route(tmp_path, stubs, route) -> None:
                           capture_output=True, text=True, timeout=30)
     assert done.stdout.strip() == route, done.stderr
     assert os.path.exists(plug / "bin" / "crib")
+
+
+def _launcher_route(tmp_path, stubs: dict, plugin_bin_first: bool = False) -> str:
+    import shutil
+    import subprocess
+
+    plug = tmp_path / "plug"
+    (plug / "bin").mkdir(parents=True, exist_ok=True)
+    (plug / ".claude-plugin").mkdir(exist_ok=True)
+    shutil.copy(ROOT / "plugins" / "claude" / "bin" / "crib", plug / "bin" / "crib")
+    (plug / ".claude-plugin" / "plugin.json").write_text('{"version": "0.29.0-dev1"}')
+    sb = tmp_path / "stubs"
+    sb.mkdir(exist_ok=True)
+    for name, body in stubs.items():
+        (sb / name).write_text(f"#!/bin/sh\n{body}\n")
+        (sb / name).chmod(0o755)
+    path = f"{sb}:/usr/bin:/bin"
+    if plugin_bin_first:
+        path = f"{plug / 'bin'}:{path}"
+    env = {"HOME": str(tmp_path), "PATH": path, "CLAUDE_PLUGIN_ROOT": str(plug),
+           "CRIBSHEET_LAUNCHER_PROBE": "1"}
+    done = subprocess.run(["bash", str(plug / "bin" / "crib")], env=env,
+                          capture_output=True, text=True, timeout=30)
+    return done.stdout.strip()
+
+
+def test_the_launcher_finds_a_real_crib_behind_itself_on_path(tmp_path) -> None:
+    """With the plugin's own bin/ first on PATH, `command -v crib` would find
+    the launcher; every match is walked, skipping itself, so the real crib
+    further down is used (synced with svg-mcp's launcher)."""
+    route = _launcher_route(tmp_path, {"crib": 'echo "crib 9.0.0"'}, plugin_bin_first=True)
+    assert route == "path"
+
+
+def test_the_launcher_reports_no_route_without_crib_or_uvx(tmp_path) -> None:
+    """No new-enough crib and no uvx: probe mode says `none` (the hook warns
+    that the backend won't start) instead of exiting 127 in the background."""
+    assert _launcher_route(tmp_path, {}) == "none"
+    assert _launcher_route(tmp_path, {"crib": 'echo "crib 0.1.0"'}) == "none"

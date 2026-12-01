@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 HARNESS = r"""
-import { readFileSync } from "node:fs"
+import { readFileSync, existsSync } from "node:fs"
 import { spawnSync, spawn } from "node:child_process"
 const [file, flavour, pathDir, cmdEnv] = process.argv.slice(2)
 const src = readFileSync(file, "utf8")
@@ -30,8 +30,8 @@ const body = `const CRIBSHEET_TOOL_VERSION = ${JSON.stringify(pin)};\nconst UVX_
   names.map(grab).join("\n") + "\nreturn resolveCrib;"
 const env = { PATH: `${pathDir}:/usr/bin:/bin`, ...(cmdEnv ? JSON.parse(cmdEnv) : {}) }
 const resolve = flavour === "pi"
-  ? new Function("spawnSync", "spawn", "existsSync", "process", body)(spawnSync, spawn, () => true, { env })
-  : new Function("spawnSync", "spawn", "existsSync", body)(spawnSync, spawn, () => true)
+  ? new Function("spawnSync", "spawn", "existsSync", "process", body)(spawnSync, spawn, existsSync, { env })
+  : new Function("spawnSync", "spawn", "existsSync", body)(spawnSync, spawn, existsSync)
 const out = (r) => r ? { cmd: r.cmd, args: r.args, uvx: !!r.uvx } : null
 const res = flavour === "pi" ? [resolve(true), resolve(false)] : [resolve({}, env, true), resolve({}, env, false)]
 console.log(JSON.stringify({ pin, fetch: out(res[0]), nofetch: out(res[1]) }))
@@ -131,3 +131,23 @@ def test_the_uvx_launch_falls_back_to_the_latest(
     last = done.stdout.strip().splitlines()[-1]
     assert picked in last and last.endswith("crib --mcp --http")
     assert ("trying the latest release" in done.stderr) is warned
+
+
+@pytest.mark.parametrize("flavour", ["pi", "opencode"])
+def test_a_checkout_wins_over_a_current_crib_on_path(tmp_path, flavour):
+    """The shared order: a configured checkout (that exists, with uv) comes
+    before a crib on PATH, even a current one; a missing checkout is skipped."""
+    var = "PI_CRIBSHEET_CHECKOUT" if flavour == "pi" else "OPENCODE_CRIBSHEET_CHECKOUT"
+    tree = tmp_path / "checkout"
+    tree.mkdir()
+    pin = _resolve(tmp_path, flavour, None)["pin"]
+    current = f'echo "crib {pin}"'
+    (tmp_path / "bins").mkdir(exist_ok=True)
+    uv = tmp_path / "bins" / "uv"
+    uv.write_text("#!/bin/sh\nexit 0\n")
+    uv.chmod(0o755)
+    out = _resolve(tmp_path, flavour, current, cmd_env={var: str(tree)})
+    assert out["fetch"]["cmd"] == "uv" and str(tree) in out["fetch"]["args"]
+    out = _resolve(tmp_path, flavour, current, cmd_env={var: str(tmp_path / "gone")})
+    assert out["fetch"]["cmd"] == "crib"
+

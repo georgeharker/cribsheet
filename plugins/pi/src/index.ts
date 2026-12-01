@@ -125,7 +125,7 @@ const UVX_LAUNCH =
  *  when this plugin is starting the server, not attaching to a running one. */
 function warnIfPinUnfetchable(env: NodeJS.ProcessEnv, warn: (msg: string) => void): void {
     const child = spawn("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
-        { stdio: "ignore", env })
+        { stdio: "ignore", env, timeout: 120_000 })  // a stalled uvx never outlives the host
     child.on("error", () => {})
     child.on("exit", (code, signal) => {
         if (code !== 0 && signal === null) {
@@ -416,8 +416,10 @@ export default function cribsheet(pi: ExtensionAPI): void {
 
         // Starting it (not attaching to a running one) through uvx: check the pin
         // in the background, so a fallback to the latest is said, not silent.
-        const running = [0, 1].includes(spawnSync(binary, ["check", name], { stdio: "ignore" }).status ?? -1)
-        if (crib.uvx && !running) warnIfPinUnfetchable(process.env, (m) => log("warn", m))
+        if (crib.uvx) {
+            const running = [0, 1].includes(spawnSync(binary, ["check", name], { stdio: "ignore" }).status ?? -1)
+            if (!running) warnIfPinUnfetchable(process.env, (m) => log("warn", m))
+        }
 
         installProcessCleanup()
         const result = spawnSync(binary, useArgs, {

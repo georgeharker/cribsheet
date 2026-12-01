@@ -142,3 +142,39 @@ def test_fe_falls_back_to_the_same_model_through_sentence_transformers(monkeypat
     assert isinstance(e, SentenceTransformerEmbedder)
     assert e.model_id == "fe:BAAI/bge-small-en-v1.5" and e.dim == 384
     assert "through sentence-transformers" in capsys.readouterr().err
+
+
+def test_fe_falls_back_only_for_bge_and_never_crashes(monkeypatch, capsys):
+    """Only the measured BGE family keeps its fe: identity through
+    sentence-transformers; any other model, or one that fails to load there,
+    takes the usual no-backend path (hash on an empty store), never a crash."""
+    import builtins
+    import sys
+    import types
+
+    from crib.embed import HashEmbedder, build_embedder
+
+    real = builtins.__import__
+
+    def no_fastembed(name, *a, **kw):
+        if name == "fastembed" or name.startswith("fastembed."):
+            raise ImportError("no fastembed (Python 3.15)")
+        return real(name, *a, **kw)
+
+    class FailingST:
+        def __init__(self, name, device=None):
+            raise OSError("not on the hub")
+
+    monkeypatch.setattr(builtins, "__import__", no_fastembed)
+    monkeypatch.setattr("crib.embed._auto_device", lambda: "cpu")
+    # a non-BGE fe: model never falls back (equivalence unmeasured)
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(SentenceTransformer=object))
+    assert isinstance(build_embedder(EmbedConfig(model="fe:nomic-ai/nomic-embed-text-v1.5-Q")),
+                      HashEmbedder)
+    # a BGE model that fails to load in sentence-transformers: degrades, no crash
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(SentenceTransformer=FailingST))
+    assert isinstance(build_embedder(EmbedConfig(model="fe:BAAI/bge-small-en-v1.5")),
+                      HashEmbedder)
+    assert "cribsheet[st]" in capsys.readouterr().err

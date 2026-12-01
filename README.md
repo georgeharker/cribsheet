@@ -67,9 +67,11 @@ hacking on llmkit itself.
 
 On **Python 3.15** the ONNX parts (fastembed: the reranker and `fe:` embedders)
 aren't installed yet, because onnxruntime has no 3.15 wheels. crib still installs
-and runs there: the reranker uses the same model through `[st]` when torch is
-installed (identical scores), and `[m2v]` embeds with no runtime at all. Without
-either, lookups skip the rerank.
+and runs there. With `[st]` (torch) installed, the reranker runs the same model
+(identical scores), and a `BAAI/bge-*` `fe:` embedder runs the same model too,
+keeping its vectors, so an existing store needs no re-embed (other `fe:` models
+need fastembed). `[m2v]` embeds with no runtime at all. Without `[st]`, lookups
+skip the rerank.
 
 <details><summary>Dev install (editable venv / uv)</summary>
 

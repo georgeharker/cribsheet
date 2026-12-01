@@ -52,6 +52,14 @@ jobs:
             - name: Lint (ruff)
               run: uv run ruff check .
 
+            # tests/test_plugin_resolvers.py drives the Pi and OpenCode plugins'
+            # BUILT resolvers (plugins/*/dist, not committed); without a build it
+            # skips, so build them here (the runner has Node) and the tests run.
+            - name: Build the Pi and OpenCode plugins
+              run: |
+                  (cd plugins/pi && npm ci --ignore-scripts && npm run -s build)
+                  (cd plugins/opencode && npm ci --ignore-scripts && npm run -s build)
+
             # The retrieval quality gate (tests/test_eval_retrieval.py) needs a
             # seeded crib store and a warm daemon, neither of which exists on a
             # runner; its harness exits 2 there and the test skips itself.

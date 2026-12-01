@@ -11,47 +11,48 @@ version has no heading here.
 
 ## [Unreleased]
 
-### Fixed (pre-release review)
+### Changed
+
+- **When the pinned release can't be fetched, every plugin tries the latest
+  release, with a warning**, instead of starting no server (a failed PyPI
+  publish, say). Pi and OpenCode launch the pinned release through one command
+  that makes that choice itself, so the plugin never waits on uvx and a slow
+  fetch is just slow; the warning comes from a background check, made only
+  when the plugin starts the server. The Claude plugin's `bin/crib` already
+  fell back; the session-start hook now asks it which route it would take
+  (`CRIBSHEET_LAUNCHER_PROBE=1`) when it starts the server and warns in the
+  session when it's the latest. That check is capped at 5 s: on the first
+  session after an upgrade (a cold cache) the hook may wait that long, while
+  the fetch carries on in the background.
+- **One order for finding crib in every plugin**: an override, then a
+  configured checkout, then a `crib` on PATH only if it is at least the
+  plugin's version (its `--version` is given 5 s), then the pinned release.
+  `bin/crib` tried PATH before the checkout. It now considers every `crib` on
+  PATH, skipping itself by file identity (a symlink to it included), so the
+  plugin's own `bin/` ahead of the real install can't hide it; and when there
+  is no new-enough `crib` and no `uvx`, the session says the backend won't
+  start and how to fix it (it used to fail silently in the background).
+- `/cribsheet:skill` runs `bin/crib skills --target claude <your arguments>`:
+  the default target comes first, so a target you type wins; the
+  `crib-skills` wrapper is gone. `crib skills status` says when a copy is
+  managed by mcp-combiner and that cribsheet leaves it alone. Both synced
+  with svg-mcp.
+
+### Fixed
 
 - **A reranker that fails to load no longer breaks lookups.** Any load
   failure (an offline first run, a model-hub outage, a bad `rerank_model`),
-  not just a missing package, is said once and lookups keep the fused order.
-  (A regression in 0.28.0-dev9.)
-- **`fe:` embedders work on Python 3.15** through sentence-transformers when
-  fastembed isn't installed: the same model, so the same vectors (measured:
-  cosine 0.999999 on bge-small, the same ranking), keeping the `fe:` identity,
-  so an existing store's vectors and embedding cache stay valid.
-- **Startup never waits on uvx.** Pi and OpenCode launch the pinned release
-  through one command that falls back to the latest itself, so a slow fetch is
-  just slow (it was taken for a failed one); the warning comes from a
-  background check, only when starting the server. The Claude hook checks the
-  route only when it starts the server, not when attaching to a running one.
-- `bin/crib` tries a configured checkout before a `crib` on PATH, the same
-  order as Pi and OpenCode. Fallback warnings say "trying the latest release".
-- The plugin READMEs describe the resolution order; the installed-version
-  probe has a 5 s limit; OpenCode checks a configured checkout exists;
-  `bump-version.sh --dry-run` checks the version pins too; `crib info`
-  accounts for a Qwen reranker. Tests drive the built Pi and OpenCode
-  resolvers.
-- `crib skills status` says when a copy is managed by mcp-combiner and that
-  cribsheet leaves it alone (synced with svg-mcp's installer).
-- `/cribsheet:skill` runs `bin/crib skills --target claude <your arguments>`:
-  the default target comes first, so a target you type wins. The
-  `crib-skills` wrapper is gone. `bin/crib` recognises itself on PATH by
-  file identity (a symlink to it included). Both synced with svg-mcp.
-
-### Changed
-
-- **Pi and OpenCode fall back to the latest release if the pinned one can't
-  be fetched** (a failed PyPI publish, say), with a warning, rather than
-  starting no server; as the Claude plugin's `bin/crib` and mcp-combiner do
-  (George: every plugin). The pinned release is probed once per process, at
-  most 60 s, which also warms uv's cache.
-- **The Claude plugin says when it falls back to the latest release.**
-  `bin/crib` already ran the latest release when the pinned one couldn't be
-  fetched, silently (it starts in the background). The session-start hook now
-  asks it which route it would take (`CRIBSHEET_LAUNCHER_PROBE=1`, a 30 s
-  limit) and shows a warning in the session when it's the latest.
+  not just a missing package, is said once and lookups keep the fused order
+  until crib restarts. (A regression in 0.28.0-dev9.)
+- **`BAAI/bge-*` `fe:` embedders work on Python 3.15** through
+  sentence-transformers (`[st]`) when fastembed isn't installed: the same
+  model, so the same vectors (measured on bge-small: cosine 0.999999, the same
+  ranking), keeping the `fe:` identity, so an existing store's vectors and
+  embedding cache stay valid. Other `fe:` models, or one that won't load
+  there, take the usual no-backend path rather than failing startup.
+- The plugin READMEs describe the resolution order; OpenCode checks that a
+  configured checkout exists; `bump-version.sh --dry-run` checks the version
+  pins too; `crib info` accounts for a Qwen reranker.
 
 ### Documentation
 
@@ -61,6 +62,11 @@ version has no heading here.
   installs, and that it loads from the next session), and what the combiner
   does instead. The Pi and OpenCode plugin READMEs say the same for their
   client.
+
+### Internal
+
+- CI builds the Pi and OpenCode plugins, so the tests that drive their built
+  resolvers and launch command run there.
 
 ## [0.29.0-dev1] - 2026-11-30
 

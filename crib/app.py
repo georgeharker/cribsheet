@@ -1759,8 +1759,8 @@ class Crib:
     @property
     def reranker(self) -> Any:
         """Lazy reranker, built once and kept warm (daemon-resident). None when
-        no backend is installed: remembered, and said ONCE with what fixes it
-        (Python 3.15 without [st] has none), not on every lookup."""
+        no backend is installed or the model wouldn't load: remembered until
+        crib restarts, and said ONCE with what fixes it, not on every lookup."""
         if self._reranker is None:
             from .retrieve import build_reranker
 

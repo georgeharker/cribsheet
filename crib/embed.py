@@ -247,22 +247,33 @@ def _install_hint(backend: str) -> str:
     if backend == "m2v":
         return "pip install 'cribsheet[m2v]'"
     # fe: / a bare name: fastembed, a core dependency below Python 3.15 (it
-    # needs onnxruntime, which has no 3.15 wheels yet)
-    return "pip install fastembed (Python < 3.15), or use st: or m2v:"
+    # needs onnxruntime, which has no 3.15 wheels yet). On 3.15, [st] runs a
+    # BAAI/bge-* fe: model as the same model, keeping its vectors.
+    return ("pip install fastembed (Python < 3.15); on Python 3.15, pip install "
+            "'cribsheet[st]' (a BAAI/bge-* fe: model then keeps its vectors)")
 
 
 def _fastembed_or_torch(name: str, cfg: EmbedConfig, device: str | None) -> Embedder:
     """A `fe:` model through fastembed; where fastembed isn't installed (Python
-    3.15: onnxruntime has no wheels yet), the SAME model through
+    3.15: onnxruntime has no wheels yet), a BAAI/bge-* model through
     sentence-transformers, keeping the `fe:` identity so an existing store's
-    vectors and embedding cache stay valid. Measured on BAAI/bge-small-en-v1.5:
-    cosine 0.999999 between the two, the same ranking. Neither installed raises
-    ImportError (the caller's hash fallback / refusal applies)."""
+    vectors and embedding cache stay valid. That equivalence was measured on
+    BAAI/bge-small-en-v1.5 (cosine 0.999999, the same ranking); other models can
+    differ in pooling or truncation between the two libraries, or not load in
+    sentence-transformers at all (fastembed-only aliases, ONNX-only repos), so
+    only the BGE family falls back. Anything else, or any failure to load,
+    raises ImportError (the caller's hash fallback / refusal applies)."""
     prefix = _resolve_query_prefix(cfg, name)
     try:
         return FastEmbedEmbedder(name, query_prefix=prefix)
-    except ImportError:
-        emb = SentenceTransformerEmbedder(name, device=device, query_prefix=prefix)
+    except ImportError as no_fastembed:
+        if not name.lower().startswith("baai/bge-"):
+            raise
+        try:
+            emb = SentenceTransformerEmbedder(name, device=device, query_prefix=prefix)
+        except Exception as e:  # noqa: BLE001 — any failure: the usual no-backend path
+            raise ImportError(f"fastembed isn't installed and sentence-transformers "
+                              f"couldn't load {name} ({e})") from no_fastembed
         emb.model_id = f"fe:{name}"  # same model, same vectors: same identity
         import sys
 

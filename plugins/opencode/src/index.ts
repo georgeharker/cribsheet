@@ -185,7 +185,7 @@ const UVX_LAUNCH =
  *  when this plugin is starting the server, not attaching to a running one. */
 function warnIfPinUnfetchable(env: NodeJS.ProcessEnv, warn: (msg: string) => void): void {
     const child = spawn("uvx", ["--from", `cribsheet@${CRIBSHEET_TOOL_VERSION}`, "crib", "--version"],
-        { stdio: "ignore", env })
+        { stdio: "ignore", env, timeout: 120_000 })  // a stalled uvx never outlives the host
     child.on("error", () => {})
     child.on("exit", (code, signal) => {
         if (code !== 0 && signal === null) {
