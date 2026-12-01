@@ -106,7 +106,7 @@ function combinerServes(name: string): boolean {
 type Command = { cmd: string; args: string[]; uvx?: boolean }
 
 function onPath(cmd: string): boolean {
-    return spawnSync(cmd, ["--version"], { stdio: "ignore", env: process.env }).status === 0
+    return spawnSync(cmd, ["--version"], { stdio: "ignore", env: process.env, timeout: 5_000 }).status === 0
 }
 
 /** The uvx route as one command: run the pinned release, or, if it can't be
@@ -417,7 +417,7 @@ export default function cribsheet(pi: ExtensionAPI): void {
         // Starting it (not attaching to a running one) through uvx: check the pin
         // in the background, so a fallback to the latest is said, not silent.
         if (crib.uvx) {
-            const running = [0, 1].includes(spawnSync(binary, ["check", name], { stdio: "ignore" }).status ?? -1)
+            const running = [0, 1].includes(spawnSync(binary, ["check", name], { stdio: "ignore", timeout: 5_000 }).status ?? -1)
             if (!running) warnIfPinUnfetchable(process.env, (m) => log("warn", m))
         }
 

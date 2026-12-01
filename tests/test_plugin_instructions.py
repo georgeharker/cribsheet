@@ -172,3 +172,42 @@ def test_the_launcher_passes_piped_input_to_crib(tmp_path) -> None:
                           input="typed body\n", env=env, capture_output=True, text=True,
                           timeout=30)
     assert done.stdout.strip() == "stdin: typed body", done.stdout + done.stderr
+
+
+def test_without_crib_or_uvx_a_real_launch_fails_loudly(tmp_path) -> None:
+    """Outside probe mode the no-route branch exits 127 with the fix, not 0
+    in silence (0.29.0 ran `true` there; caught by svg-mcp's tests)."""
+    import shutil
+    import subprocess
+
+    plug = tmp_path / "plug"
+    (plug / "bin").mkdir(parents=True)
+    (plug / ".claude-plugin").mkdir()
+    shutil.copy(ROOT / "plugins" / "claude" / "bin" / "crib", plug / "bin" / "crib")
+    (plug / ".claude-plugin" / "plugin.json").write_text('{"version": "0.29.0"}')
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plug)}
+    done = subprocess.run(["bash", str(plug / "bin" / "crib"), "--version"], env=env,
+                          capture_output=True, text=True, timeout=30)
+    assert done.returncode == 127 and "uvx is unavailable" in done.stderr
+
+
+def test_a_crib_without_a_parseable_version_is_never_used(tmp_path) -> None:
+    """Even when the plugin's version can't be read, a crib on PATH must report
+    a version to be used (synced with svg-mcp's launcher)."""
+    import shutil
+    import subprocess
+
+    plug = tmp_path / "plug"
+    (plug / "bin").mkdir(parents=True)
+    shutil.copy(ROOT / "plugins" / "claude" / "bin" / "crib", plug / "bin" / "crib")
+    sb = tmp_path / "stubs"
+    sb.mkdir()
+    (sb / "crib").write_text("#!/bin/sh\nexit 0\n")  # prints no version
+    (sb / "crib").chmod(0o755)
+    (sb / "uvx").write_text("#!/bin/sh\nexit 0\n")
+    (sb / "uvx").chmod(0o755)
+    env = {"HOME": str(tmp_path), "PATH": f"{sb}:/usr/bin:/bin",
+           "CLAUDE_PLUGIN_ROOT": str(plug), "CRIBSHEET_LAUNCHER_PROBE": "1"}
+    done = subprocess.run(["bash", str(plug / "bin" / "crib")], env=env,
+                          capture_output=True, text=True, timeout=30)
+    assert done.stdout.strip() == "latest"  # no plugin version: no pin, so latest

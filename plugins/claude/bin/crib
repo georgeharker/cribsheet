@@ -78,13 +78,14 @@ while IFS= read -r -u 3 _real; do
   # Through a file, not a pipe: a killed crib's own children could hold a pipe open.
   _pv=""
   if _out="$(mktemp "${TMPDIR:-/tmp}/crib-ver.XXXXXX")"; then
-    "$_real" --version >"$_out" 2>/dev/null & _p=$!
+    "$_real" --version </dev/null >"$_out" 2>/dev/null & _p=$!
     ( sleep 5; kill "$_p" 2>/dev/null ) >/dev/null 2>&1 & _k=$!
     if wait "$_p" 2>/dev/null; then _pv="$(awk '{print $NF}' "$_out")"; fi
     { kill "$_k"; wait "$_k"; } 2>/dev/null || true  # reaped quietly
     rm -f "$_out"
   fi
-  if [ -z "$_ver" ] || { [ -n "$_pv" ] && _version_ge "$_pv" "$_ver"; }; then
+  # a crib that can't report its version is never used, plugin version known or not
+  if [ -n "$_pv" ] && { [ -z "$_ver" ] || _version_ge "$_pv" "$_ver"; }; then
     _pick="$_real"
   fi
   break
@@ -94,7 +95,9 @@ if [ -n "$_pick" ]; then
 fi
 
 if ! command -v uvx >/dev/null 2>&1; then
-  _run none true  # probe mode: say there's no route (the hook reports it)
+  # probe mode: say there's no route (the hook reports it). Only in probe mode:
+  # a real launch falls through to the error and exit 127 below.
+  if [ -n "${CRIBSHEET_LAUNCHER_PROBE:-}" ]; then echo none; exit 0; fi
   echo "cribsheet: no usable 'crib' found, and uvx is unavailable to fetch it." >&2
   echo "  Install uv (https://docs.astral.sh/uv/) — the plugin then needs nothing else —" >&2
   echo "  or install crib directly: uv tool install cribsheet" >&2

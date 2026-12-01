@@ -166,7 +166,7 @@ function resolveBinary(
 }
 
 function onPath(cmd: string, env: NodeJS.ProcessEnv): boolean {
-    return spawnSync(cmd, ["--version"], { stdio: "ignore", env }).status === 0
+    return spawnSync(cmd, ["--version"], { stdio: "ignore", env, timeout: 5_000 }).status === 0
 }
 
 /** The uvx route as one command: run the pinned release, or, if it can't be
@@ -301,7 +301,7 @@ function resolveCrib(opts: Options, env: NodeJS.ProcessEnv, fetch = true): Comma
 type PreState = "active" | "grace" | "stopped" | "unknown"
 
 function preCheck(binary: string, name: string, env: NodeJS.ProcessEnv): PreState {
-    const result = spawnSync(binary, ["check", name], { stdio: "ignore", env })
+    const result = spawnSync(binary, ["check", name], { stdio: "ignore", env, timeout: 5_000 })
     switch (result.status) {
         case 0: return "active"
         case 1: return "grace"
