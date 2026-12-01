@@ -182,7 +182,7 @@ def test_a_non_bge_fe_model_reembeds_under_st_and_says_to_update(monkeypatch, ca
     assert e.model_id == "st:nomic-ai/nomic-embed-text-v1.5"
     err = capsys.readouterr().err
     assert "re-embeds the store" in err
-    assert '[embed] model = "st:nomic-ai/nomic-embed-text-v1.5"' in err
+    assert 'model (or profile) to "st:nomic-ai/nomic-embed-text-v1.5"' in err
 
 
 def test_a_bge_fe_model_keeps_its_vectors_but_says_to_update(monkeypatch, capsys):
@@ -207,5 +207,26 @@ def test_a_fe_model_sentence_transformers_cannot_load_degrades(monkeypatch, caps
     _no_fastembed(monkeypatch, FailingST)
     assert isinstance(build_embedder(EmbedConfig(model="fe:Qdrant/clip-ViT-B-32-text")),
                       HashEmbedder)
-    assert "cribsheet[st]" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    # the real reason, and a fix that applies ([st] is installed: not "install it")
+    assert "not on the hub" in err and "a model sentence-transformers loads" in err
+    assert "cribsheet[st]" not in err
+
+
+def test_a_model_load_failure_on_a_store_with_vectors_names_the_real_cause(monkeypatch):
+    """The refusal (a store already holds vectors) carries the load error and a
+    fix that applies, not "install it" for a package that is installed."""
+    import pytest
+
+    from crib.embed import build_embedder
+
+    class NeedsRemoteCode:
+        def __init__(self, name, device=None):
+            raise ValueError("requires trust_remote_code=True")
+
+    _no_fastembed(monkeypatch, NeedsRemoteCode)
+    with pytest.raises(RuntimeError) as err:
+        build_embedder(EmbedConfig(model="fe:jinaai/jina-embeddings-v3"), stored_dim=1024)
+    msg = str(err.value)
+    assert "trust_remote_code" in msg and "a model sentence-transformers loads" in msg
 

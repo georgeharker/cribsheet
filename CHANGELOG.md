@@ -52,6 +52,11 @@ version has no heading here.
   `st:<model>`. A model sentence-transformers can't load either takes the
   usual no-backend path (hash on an empty store, a refusal naming the fix on
   one with vectors) rather than failing startup.
+- When sentence-transformers is installed but a model won't load in it, the
+  startup message gives the real reason and a fix that applies, instead of
+  telling you to install a package that is already installed.
+- The Claude launcher passes piped input (a note body for `crib note store -`
+  or `note edit`) through to crib intact when it finds crib on PATH.
 - The plugin READMEs describe the resolution order; OpenCode checks that a
   configured checkout exists; `bump-version.sh --dry-run` checks the version
   pins too; `crib info` accounts for a Qwen reranker.

@@ -69,7 +69,10 @@ fi
 # the pinned release rather than limp. EVERY crib on PATH is considered, skipping this
 # launcher itself (by file identity), so a plugin bin/ ahead of the real install on
 # PATH can't hide it; the first real one decides, as a shell would run it.
-while IFS= read -r _real; do
+# The loop only PICKS: the list is read on fd 3, and crib runs after the loop, so
+# the caller's stdin (a piped note body) reaches crib untouched.
+_pick=""
+while IFS= read -r -u 3 _real; do
   [ -x "$_real" ] && ! [ "$_real" -ef "$0" ] || continue
   # at most 5 s: a crib that hangs counts as unusable (macOS has no timeout(1)).
   # Through a file, not a pipe: a killed crib's own children could hold a pipe open.
@@ -82,10 +85,13 @@ while IFS= read -r _real; do
     rm -f "$_out"
   fi
   if [ -z "$_ver" ] || { [ -n "$_pv" ] && _version_ge "$_pv" "$_ver"; }; then
-    _run path "$_real" "$@"
+    _pick="$_real"
   fi
   break
-done < <(type -ap crib 2>/dev/null || true)
+done 3< <(type -ap crib 2>/dev/null || true)
+if [ -n "$_pick" ]; then
+  _run path "$_pick" "$@"
+fi
 
 if ! command -v uvx >/dev/null 2>&1; then
   _run none true  # probe mode: say there's no route (the hook reports it)

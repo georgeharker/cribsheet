@@ -142,3 +142,33 @@ def test_the_launcher_reports_no_route_without_crib_or_uvx(tmp_path) -> None:
     that the backend won't start) instead of exiting 127 in the background."""
     assert _launcher_route(tmp_path, {}) == "none"
     assert _launcher_route(tmp_path, {"crib": 'echo "crib 0.1.0"'}) == "none"
+
+
+def test_the_launcher_passes_piped_input_to_crib(tmp_path) -> None:
+    """A note body piped through bin/crib (`crib note store -`, `note edit`)
+    reaches the real crib untouched: the PATH walk reads its list on another
+    descriptor and runs crib after the loop. With the plugin's bin/ first on
+    PATH and two cribs behind it, crib once read the list of paths instead."""
+    import shutil
+    import subprocess
+
+    plug = tmp_path / "plug"
+    (plug / "bin").mkdir(parents=True)
+    (plug / ".claude-plugin").mkdir()
+    shutil.copy(ROOT / "plugins" / "claude" / "bin" / "crib", plug / "bin" / "crib")
+    (plug / ".claude-plugin" / "plugin.json").write_text('{"version": "0.29.0-dev1"}')
+    dirs = []
+    for d in ("s1", "s2"):
+        sd = tmp_path / d
+        sd.mkdir()
+        (sd / "crib").write_text(
+            '#!/bin/sh\nif [ "$1" = --version ]; then echo "crib 9.0.0"; exit 0; fi\n'
+            'echo "stdin: $(cat)"\n')
+        (sd / "crib").chmod(0o755)
+        dirs.append(str(sd))
+    env = {"HOME": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(plug),
+           "PATH": ":".join([str(plug / "bin"), *dirs, "/usr/bin", "/bin"])}
+    done = subprocess.run(["bash", str(plug / "bin" / "crib"), "note", "edit", "X"],
+                          input="typed body\n", env=env, capture_output=True, text=True,
+                          timeout=30)
+    assert done.stdout.strip() == "stdin: typed body", done.stdout + done.stderr

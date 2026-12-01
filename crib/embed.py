@@ -253,6 +253,21 @@ def _install_hint(backend: str) -> str:
             "'cribsheet[st]' (a BAAI/bge-* fe: model then keeps its vectors)")
 
 
+class _ModelLoadError(ImportError):
+    """The backend package is there, but the model won't load in it (a name it
+    doesn't know, a model needing remote code): installing won't fix it."""
+
+
+def _backend_problem(e: ImportError, model: str, backend: str) -> tuple[str, str]:
+    """(what went wrong, how to fix it) for a backend that couldn't embed."""
+    if isinstance(e, _ModelLoadError):
+        return (str(e), "use a model sentence-transformers loads, e.g. "
+                '[embed] model = "st:BAAI/bge-small-en-v1.5", or install fastembed '
+                "(Python < 3.15)")
+    return (f"the embedding backend for {model!r} is not installed ({e})",
+            f"install it: {_install_hint(backend)}")
+
+
 def _fastembed_or_torch(name: str, cfg: EmbedConfig, device: str | None) -> Embedder:
     """A `fe:` model through fastembed. Where fastembed isn't installed (Python
     3.15: onnxruntime has no wheels yet), the same model name through
@@ -278,21 +293,26 @@ def _fastembed_or_torch(name: str, cfg: EmbedConfig, device: str | None) -> Embe
     except ImportError as no_fastembed:
         try:
             emb = SentenceTransformerEmbedder(name, device=device, query_prefix=prefix)
-        except Exception as e:  # noqa: BLE001 — any failure: the usual no-backend path
-            raise ImportError(f"fastembed isn't installed and sentence-transformers "
-                              f"couldn't load {name} ({e})") from no_fastembed
+        except ImportError as missing:  # no sentence-transformers either: a package
+            raise ImportError(f"neither fastembed nor sentence-transformers is "
+                              f"installed ({missing})") from no_fastembed
+        except Exception as e:  # noqa: BLE001 — installed, but the model won't load
+            raise _ModelLoadError(f"fastembed isn't installed, and sentence-transformers "
+                                  f"couldn't load {name}: {type(e).__name__}: {e}"
+                                  ) from no_fastembed
         if name.lower().startswith("baai/bge-"):
             emb.model_id = f"fe:{name}"  # same model, same vectors: same identity
             print(f"[crib] fastembed isn't installed: embedding fe:{name} through "
                   "sentence-transformers (the same model and vectors, so nothing is "
-                  f're-embedded). Update [embed] model = "st:{name}" in config.toml '
+                  f're-embedded). Set your [embed] model (or profile) to "st:{name}" '
                   "when convenient (that re-embeds once), or install fastembed "
                   "(Python < 3.15).", file=sys.stderr)
         else:
             print(f"[crib] fastembed isn't installed: fe:{name} is unavailable, so "
-                  f"crib embeds with st:{name} instead and re-embeds the store under "
-                  f'it. Update [embed] model = "st:{name}" in config.toml to match.',
-                  file=sys.stderr)
+                  f"crib embeds with st:{name} instead; the daemon re-embeds the "
+                  "store under it on its next start (or run `crib project "
+                  f'reconcile`). Set your [embed] model (or profile) to "st:{name}" '
+                  "to match.", file=sys.stderr)
         return emb
 
 
@@ -335,19 +355,14 @@ def build_embedder(cfg: EmbedConfig, stored_dim: int | None = None) -> Embedder:
 
         # The `and` lives in a helper so the handler body stays free of boolean
         # operators (the no-boolean-in-except rule greps handler bodies).
+        what, fix = _backend_problem(e, cfg.model, backend)
         if _dim_mismatch(stored_dim, cfg.dim):
             raise RuntimeError(
-                f"the embedding backend for {cfg.model!r} is not installed, and the "
-                f"store already holds {stored_dim}-dim vectors from a real model — "
-                f"falling back to the {cfg.dim}-dim hash embedder would make every "
-                f"lookup return garbage. Install it ({_install_hint(backend)}), "
-                f'or set [embed].model = "hash" and run `crib project reconcile` to '
-                f"re-embed."
+                f"{what}; the store already holds {stored_dim}-dim vectors from a "
+                f"real model, so falling back to the {cfg.dim}-dim hash embedder "
+                f"would make every lookup return garbage. To fix: {fix}; or set "
+                f'[embed].model = "hash" and run `crib project reconcile` to re-embed.'
             ) from e
-        print(
-            f"[crib] embedding backend for {cfg.model!r} not installed; "
-            f"falling back to the hash embedder. Install the "
-            f"backend with: {_install_hint(backend)}",
-            file=sys.stderr,
-        )
+        print(f"[crib] {what}; falling back to the hash embedder. To fix: {fix}",
+              file=sys.stderr)
         return HashEmbedder(dim=cfg.dim)
