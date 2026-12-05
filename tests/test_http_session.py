@@ -4,10 +4,10 @@ There is no per-connection current project (design: "Retire use_project and
 implicit anchoring (all eras)"): every call names its project, or is ASKED for
 it, and the answer is for that call only. How crib asks depends on the era:
 
-  1. HANDSHAKE (offered under protocol "auto" and "handshake"): a server-initiated
+  1. HANDSHAKE (offered under protocol "auto" and "stateful"): a server-initiated
      `elicitation/create` on the same connection; a client without an
      elicitation handler gets the actionable refusal.
-  2. 2026-07-28 (offered under "auto" and "2026"; under "handshake" a
+  2. 2026-07-28 (offered under "auto" and "stateless"; under "stateful" a
      client that speaks it directly is still served): the ask is RETURNED as an `InputRequiredResult` and
      the client retries with the answer (crib/server.py `_ask_per_call`), for
      the unanchored read and the destructive confirm alike.
@@ -205,9 +205,9 @@ def test_auto_offers_both_revisions(crib, http_url):
     assert era != "2026-07-28" and out is not None
 
 
-@pytest.mark.parametrize("protocol", ["handshake"])
+@pytest.mark.parametrize("protocol", ["stateful"])
 def test_handshake_offers_only_the_handshake(crib, http_url):
-    """protocol = "handshake": discover lists nothing, so a probing client
+    """protocol = "stateful": discover lists nothing, so a probing client
     falls back to the stateful handshake."""
     asyncio.run(crib.project_create("alpha"))
     found = _discover(http_url)
@@ -216,9 +216,9 @@ def test_handshake_offers_only_the_handshake(crib, http_url):
     assert era is not None and era != "2026-07-28" and out is not None
 
 
-@pytest.mark.parametrize("protocol", ["2026"])
+@pytest.mark.parametrize("protocol", ["stateless"])
 def test_2026_only_refuses_the_handshake(crib, http_url):
-    """protocol = "2026": 2026-07-28 is served, initialize is refused with the
+    """protocol = "stateless": 2026-07-28 is served, initialize is refused with the
     setting named, and a probing client lands on 2026."""
     asyncio.run(crib.project_create("alpha"))
     era, out = _connect(http_url, "auto")
@@ -246,7 +246,7 @@ def _post(url, method, version=None, session=None, notify=False):
     return httpx.post(url, json=msg, headers=headers, timeout=10)
 
 
-@pytest.mark.parametrize("protocol", ["2026"])
+@pytest.mark.parametrize("protocol", ["stateless"])
 def test_2026_only_never_opens_a_handshake_session(crib, http_url):
     """The review's bypass: initialize refused, then notifications/initialized
     and a tool call on the session it handed out. At the HTTP gate no session
@@ -277,9 +277,9 @@ def test_2026_only_never_opens_a_handshake_session(crib, http_url):
         assert r.status_code == 400
 
 
-@pytest.mark.parametrize("protocol", ["2026"])
+@pytest.mark.parametrize("protocol", ["stateless"])
 def test_the_cli_speaks_2026_to_a_2026_only_daemon(crib, http_url):
-    """The CLI's client follows [daemon] protocol: on "2026" it connects with
+    """The CLI's client follows [daemon] protocol: on "stateless" it connects with
     2026-07-28 and still answers the delete confirmation (a returned ask)."""
     from urllib.parse import urlparse
 
@@ -289,7 +289,7 @@ def test_the_cli_speaks_2026_to_a_2026_only_daemon(crib, http_url):
 
     asyncio.run(crib.project_create("doomed"))
     u = urlparse(http_url)
-    client = DaemonClient(DaemonConfig(host=u.hostname, port=u.port, protocol="2026"))
+    client = DaemonClient(DaemonConfig(host=u.hostname, port=u.port, protocol="stateless"))
     assert client._mode == "2026-07-28"
     asyncio.run(client._call("project_delete", {"project": "doomed"}, None,
                              cli._delete_confirmation("doomed")))
@@ -300,40 +300,44 @@ def test_the_cli_keeps_the_handshake_otherwise():
     from crib.client import DaemonClient
     from crib.config import DaemonConfig
 
-    for p in ("auto", "handshake"):
+    for p in ("auto", "stateful"):
         assert DaemonClient(DaemonConfig(protocol=p))._mode == "legacy"
 
 
 def test_the_protocol_setting_is_checked_when_the_config_loads(tmp_path, capsys):
-    """A bare TOML number reads as the same choice; an unknown value warns,
-    names the file, and falls back to "auto" (both revisions)."""
+    """The version string, quoted or as a bare TOML date, reads as
+    "stateless"; an unknown value (the pre-release "2026" and "handshake"
+    included) warns, names the file, and falls back to "auto"."""
     from crib.client import DaemonClient
     from crib.config import Config
 
     f = tmp_path / "config.toml"
-    f.write_text("[daemon]\nprotocol = 2026\n")
-    cfg = Config.load(f)
-    assert cfg.daemon.protocol == "2026"
-    assert DaemonClient(cfg.daemon)._mode == "2026-07-28"
-    f.write_text('[daemon]\nprotocol = "modern"\n')
-    cfg = Config.load(f)
-    assert cfg.daemon.protocol == "auto"
-    err = capsys.readouterr().err
-    assert "protocol" in err and str(f) in err
+    for given in ('"2026-07-28"', "2026-07-28", '"stateless"'):
+        f.write_text(f"[daemon]\nprotocol = {given}\n")
+        cfg = Config.load(f)
+        assert cfg.daemon.protocol == "stateless", given
+        assert DaemonClient(cfg.daemon)._mode == "2026-07-28"
+    for given in ('"modern"', '"2026"', "2026", '"handshake"'):
+        f.write_text(f"[daemon]\nprotocol = {given}\n")
+        cfg = Config.load(f)
+        assert cfg.daemon.protocol == "auto", given
+        err = capsys.readouterr().err
+        assert "protocol" in err and str(f) in err
 
 
 def test_an_unknown_protocol_setting_is_refused():
     from crib.config import DaemonConfig
 
-    with pytest.raises(ValueError, match="auto, handshake or 2026"):
+    with pytest.raises(ValueError, match="auto, stateful or stateless"):
         DaemonConfig(protocol="legacy").resolved_protocol()
     assert DaemonConfig().resolved_protocol() == "auto"
+    assert DaemonConfig(protocol="2026-07-28").resolved_protocol() == "stateless"
 
 
 # ── 2026-07-28: the ask is RETURNED and answered on the retry ────────────────
 
 
-@pytest.mark.parametrize("protocol", ["auto", "2026"])
+@pytest.mark.parametrize("protocol", ["auto", "stateless"])
 def test_2026_an_explicit_project_needs_no_ask(crib, http_url):
     from fastmcp import Client
 
@@ -349,7 +353,7 @@ def test_2026_an_explicit_project_needs_no_ask(crib, http_url):
     assert asked == []
 
 
-@pytest.mark.parametrize("protocol", ["auto", "2026"])
+@pytest.mark.parametrize("protocol", ["auto", "stateless"])
 def test_2026_asks_per_call_by_returning_the_question(crib, http_url):
     """A selector-less read on 2026: crib returns an InputRequiredResult, the
     client asks its human and retries with the answer, the call runs. Every
@@ -371,7 +375,7 @@ def test_2026_asks_per_call_by_returning_the_question(crib, http_url):
     assert len(asked) == 2
 
 
-@pytest.mark.parametrize("protocol", ["auto", "2026"])
+@pytest.mark.parametrize("protocol", ["auto", "stateless"])
 def test_2026_a_declined_ask_refuses_actionably(crib, http_url):
     from fastmcp import Client
     from fastmcp.client.elicitation import ElicitResult
@@ -388,7 +392,7 @@ def test_2026_a_declined_ask_refuses_actionably(crib, http_url):
         asyncio_run(session())
 
 
-@pytest.mark.parametrize("protocol", ["auto", "2026"])
+@pytest.mark.parametrize("protocol", ["auto", "stateless"])
 def test_2026_destructive_confirm_is_asked_per_call(crib, http_url):
     """project_delete confirms by asking; on 2026 the confirmation round-trips
     as a returned ask, sealed to this call, and a wrong echo aborts."""
@@ -411,7 +415,7 @@ def test_2026_destructive_confirm_is_asked_per_call(crib, http_url):
     assert len(asked) == 1 and "doomed" not in crib.projects()
 
 
-@pytest.mark.parametrize("protocol", ["auto", "2026"])
+@pytest.mark.parametrize("protocol", ["auto", "stateless"])
 def test_2026_a_write_with_no_project_asks_for_its_target(crib, http_url):
     """The served schema requires project or project_path on writes (so a
     validating client or proxy never omits both); a client that does omit

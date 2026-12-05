@@ -323,7 +323,18 @@ class DuckDBConfig:
     attach_timeout: float = 60.0
 
 
-PROTOCOLS = ("auto", "handshake", "2026")
+PROTOCOLS = ("auto", "stateful", "stateless")
+# Other spellings accepted for a protocol choice, mapped to its name.
+PROTOCOL_SYNONYMS = {"2026-07-28": "stateless"}
+
+
+def protocol_choice(value: object) -> str | None:
+    """A `[daemon] protocol` value as its canonical name, or None when it isn't
+    one. Compared as text: a bare TOML `2026-07-28` is a date literal, and
+    reads as the same choice as the string."""
+    text = str(value).strip()
+    text = PROTOCOL_SYNONYMS.get(text, text)
+    return text if text in PROTOCOLS else None
 
 
 @dataclass
@@ -352,17 +363,18 @@ class DaemonConfig:
     watch_catchup_s: float = 120.0
     # Which MCP protocol revisions the daemon offers: "auto" offers both (a
     # client that asks with server/discover gets 2026-07-28, one that sends
-    # initialize gets the stateful handshake); "handshake" offers only the
-    # handshake; "2026" offers only 2026-07-28 and refuses initialize. crib
+    # initialize gets the stateful handshake); "stateful" offers only the
+    # initialize handshake; "stateless" (or "2026-07-28") offers only the
+    # 2026-07-28 revision and refuses initialize. crib
     # keeps no per-connection state, so every choice serves the same tools.
     protocol: str = "auto"
 
     def resolved_protocol(self) -> str:
         """`protocol`, checked (see `protocol`)."""
-        proto = str(self.protocol).strip()
-        if proto not in PROTOCOLS:
+        proto = protocol_choice(self.protocol)
+        if proto is None:
             raise ValueError(
-                f"[daemon] protocol must be auto, handshake or 2026, "
+                f"[daemon] protocol must be auto, stateful or stateless, "
                 f"not {self.protocol!r}")
         return proto
 
@@ -476,14 +488,14 @@ class Config:
                 setattr(
                     cfg, name, _table(kind, getattr(cfg, name), t, config_file, name)
                 )
-        # [daemon] protocol: a bare `protocol = 2026` is a TOML number, so
-        # compare as text; anything else warns and falls back to "auto" (both
-        # revisions, a superset of either pin) instead of failing every command.
-        proto = str(cfg.daemon.protocol).strip()
-        if proto not in PROTOCOLS:
+        # [daemon] protocol, as its canonical name (see protocol_choice); an
+        # unknown value warns and falls back to "auto" (both revisions, a
+        # superset of either pin) instead of failing every command.
+        proto = protocol_choice(cfg.daemon.protocol)
+        if proto is None:
             _warn(
-                f"{config_file}: [daemon] protocol must be \"auto\", \"handshake\" "
-                f"or \"2026\", got {cfg.daemon.protocol!r}; using \"auto\""
+                f"{config_file}: [daemon] protocol must be \"auto\", \"stateful\" "
+                f"or \"stateless\", got {cfg.daemon.protocol!r}; using \"auto\""
             )
             proto = "auto"
         cfg.daemon.protocol = proto

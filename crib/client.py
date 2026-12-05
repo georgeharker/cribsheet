@@ -152,11 +152,14 @@ class DaemonClient:
     def _mode(self) -> str:
         """The protocol revision the CLI speaks to its daemon: the stateful
         handshake ("legacy"), unless the daemon offers only 2026-07-28 ([daemon]
-        protocol = "2026"), where it refuses initialize. Both serve the same
+        protocol = "stateless"), where it refuses initialize. Both serve the same
         tools and answer the same asks (a server-initiated elicitation on the
         handshake, a returned question on 2026, both through `answer`); the
         handshake is kept as the default because it is the long-tested path."""
-        return "2026-07-28" if str(self.cfg.protocol).strip() == "2026" else "legacy"
+        from crib.config import protocol_choice
+
+        stateless = protocol_choice(self.cfg.protocol) == "stateless"
+        return "2026-07-28" if stateless else "legacy"
 
     async def _call(
         self,

@@ -870,11 +870,12 @@ operations are session-scoped; `note_import`/`note_import_memory` stay cwd/repo-
 use_project and implicit anchoring (all eras)"; every call names its project.)
 Which protocol revisions the daemon offers is `[daemon] protocol`: `auto` (the
 default since 0.30.0) lists 2026-07-28 on `server/discover` and still accepts
-`initialize`; `handshake` answers discover with `supported_versions=[]`
-(`_offer_handshake_only`, the old pin); `2026` refuses every non-2026 request
+`initialize`; `stateful` answers discover with `supported_versions=[]`
+(`_offer_handshake_only`, the old pin); `stateless` (or `2026-07-28`) refuses
+every non-2026 request
 with HTTP 400 at the ASGI layer (`Only2026`), so no handshake session is ever
 created. The CLI's `DaemonClient` speaks the handshake, or 2026-07-28 when the
-daemon is set to `2026`.
+daemon is set to `stateless`.
 
 **The policy is declared, not chosen in the body.** Precedence (1)-(3) is the *read*
 policy; writes must name their target (`_write_project`) and repo-scoped ops let the

@@ -1307,34 +1307,37 @@ def _prepare_http_serve(mcp, protocol: str = "auto") -> list:
     transport one stream pair carries every request, so a revision choice made
     there would not be the daemon's real behaviour; over HTTP each request
     carries its own revision, so the choice lands cleanly). Returns the ASGI
-    middleware the HTTP app must be built with: the `Only2026` gate on "2026",
+    middleware the HTTP app must be built with: the `Only2026` gate on "stateless",
     an empty list otherwise.
 
     `protocol` is `[daemon] protocol` (crib.config.DaemonConfig):
       • "auto"      — offer both: server/discover lists 2026-07-28 (mcp 2's
         default answer, with capabilities, instructions and serverInfo), and
         initialize still opens a handshake session.
-      • "handshake" — offer only the handshake (`_offer_handshake_only`).
-      • "2026"      — offer only 2026-07-28 (`Only2026`, at the HTTP layer).
+      • "stateful"  — offer only the initialize handshake
+        (`_offer_handshake_only`).
+      • "stateless" — offer only 2026-07-28 (`Only2026`, at the HTTP layer).
+    The caller passes the canonical name (DaemonConfig.resolved_protocol maps
+    "2026-07-28" to "stateless").
     crib keeps no per-connection state (projects are named per call, and every
     ask is answered per call on 2026), so the choice changes how a client
     connects, never what it gets."""
-    if protocol not in ("auto", "handshake", "2026"):
+    if protocol not in ("auto", "stateful", "stateless"):
         raise ValueError(f"unknown protocol choice {protocol!r}")
-    if protocol == "2026":
+    if protocol == "stateless":
         from starlette.middleware import Middleware
 
         return [Middleware(Only2026)]
     # Handshake sessions must not silently reset mid-chat (§15): mcp 2 expires
     # idle stateful HTTP sessions after 30 min by default; 24h is beyond any
-    # pause while still eventually reaping a vanished client. Not on "2026",
+    # pause while still eventually reaping a vanished client. Not on "stateless",
     # where no session is ever admitted.
     import fastmcp
 
     # pydantic settings on the fastmcp 4 line have this field; setattr because
     # the type resolver may resolve a different fastmcp.
     setattr(fastmcp.settings, "http_session_idle_timeout", 86_400)  # noqa: B010
-    if protocol == "handshake":
+    if protocol == "stateful":
         _offer_handshake_only(mcp)
     return []
 
@@ -1360,13 +1363,13 @@ def _offer_handshake_only(mcp) -> None:
 
 REFUSE_HANDSHAKE = (
     "cribsheet is set to MCP protocol 2026-07-28 only ([daemon] protocol = "
-    "\"2026\"), so it does not accept the initialize handshake: connect with "
-    "2026-07-28, or set protocol to \"auto\" (offer both) or \"handshake\""
+    "\"stateless\"), so it does not accept the initialize handshake: connect "
+    "with 2026-07-28, or set protocol to \"auto\" (offer both) or \"stateful\""
 )
 
 
 class Only2026:
-    """ASGI gate for `[daemon] protocol = "2026"`: every MCP request must carry
+    """ASGI gate for `[daemon] protocol = "stateless"`: every MCP request must carry
     a 2026-07-28 (or later) `mcp-protocol-version` header, or it is refused
     with HTTP 400 before mcp 2 sees it. Refusing at this layer, not inside the
     MCP server, matters: mcp 2 answers a refused `initialize` with HTTP 200 and

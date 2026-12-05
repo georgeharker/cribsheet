@@ -20,14 +20,16 @@ version has no heading here.
   and its questions are answered per call on 2026), so both get the same
   tools and behaviour. Behind mcp-combiner, this means one shared connection
   to crib for every chat instead of one per chat.
-- New setting `[daemon] protocol`: `"auto"` (the default, both), `"handshake"`
-  (only the stateful handshake, as before) or `"2026"` (only 2026-07-28;
-  any other request is refused with HTTP 400 and a message naming the
-  setting, and no handshake session is ever opened). The `crib` command line
-  follows it, speaking 2026-07-28 to a daemon set to `"2026"`. The Claude,
-  OpenCode and Pi plugins connect to the daemon directly with the handshake,
-  so use `"2026"` only when every client reaches crib through mcp-combiner. A
-  value crib doesn't recognise warns, naming the file, and uses `"auto"`.
+- New setting `[daemon] protocol`, named by behaviour: `"auto"` (the
+  default, both), `"stateful"` (only the `initialize` handshake, as before)
+  or `"stateless"` (only 2026-07-28; `"2026-07-28"` is accepted as the same
+  choice). On `"stateless"` any other request is refused with HTTP 400 and a
+  message naming the setting, and no handshake session is ever opened. The
+  `crib` command line follows it, speaking 2026-07-28 to a stateless daemon.
+  The Claude, OpenCode and Pi plugins connect to the daemon directly with the
+  handshake, so use `"stateless"` only when every client reaches crib through
+  mcp-combiner. A value crib doesn't recognise warns, naming the file, and
+  uses `"auto"`. mcp-combiner and the Pi extension use the same three names.
 
 ### Fixed
 
