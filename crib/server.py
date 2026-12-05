@@ -1385,14 +1385,19 @@ class Only2026:
             # Exactly ONE version header, and it must be 2026: mcp 2 reads the
             # first of repeated headers, so a second header could otherwise
             # pass the gate while the server opened a handshake session.
+            # Names match exactly, as mcp 2 matches them (ASGI lowercases them).
             versions = [v.decode("latin-1") for k, v in scope.get("headers") or []
-                        if k.lower() == b"mcp-protocol-version"]
+                        if k == b"mcp-protocol-version"]
             if len(versions) != 1 or _era_of_version(versions[0]) != ERA_STATELESS:
                 import json as _json
 
+                message = (
+                    "the mcp-protocol-version header appears more than once"
+                    if len(versions) > 1 else REFUSE_HANDSHAKE
+                )
                 body = _json.dumps({
                     "jsonrpc": "2.0", "id": None,
-                    "error": {"code": -32600, "message": REFUSE_HANDSHAKE},
+                    "error": {"code": -32600, "message": message},
                 }).encode()
                 await send({
                     "type": "http.response.start", "status": 400,
