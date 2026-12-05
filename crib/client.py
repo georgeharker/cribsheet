@@ -124,7 +124,11 @@ class DaemonClient:
         args = {k: v for k, v in arguments.items() if v is not None}
         return asyncio.run(self._call(tool, args, progress_handler, answer))
 
-    def _make_client(self, answer: Callable[[str], str | None] | None = None) -> Any:
+    def _make_client(
+        self,
+        answer: Callable[[str], str | None] | None = None,
+        mode: str | None = None,
+    ) -> Any:
         """A fastmcp Client for the daemon, presenting the inbound bearer when the
         daemon is locked down (CRIBSHEET_AUTH_TOKEN). This is the direct CLI ↔
         daemon path; the combiner reaches the same daemon over its own
@@ -139,17 +143,20 @@ class DaemonClient:
                 StreamableHttpTransport(
                     self.url, headers={"Authorization": f"Bearer {tok}"}
                 ),
-                mode="legacy",
+                mode=mode or self._mode,
                 **_elicitation(answer),
             )
-        # mode="legacy": pin the initialize-handshake era. fastmcp 4's Client
-        # defaults to mode="auto", which probes the server and negotiates the
-        # 2026-07-28 stateless era when it can — there a Connection is built per
-        # request, so the daemon's per-connection session state (the sticky
-        # current project, DESIGN §15) would not persist and server-initiated
-        # requests (elicitation) are forbidden. Progress notifications work in
-        # both eras; sessions and elicitation only exist on legacy.
-        return Client(self.url, mode="legacy", **_elicitation(answer))
+        return Client(self.url, mode=mode or self._mode, **_elicitation(answer))
+
+    @property
+    def _mode(self) -> str:
+        """The protocol revision the CLI speaks to its daemon: the stateful
+        handshake ("legacy"), unless the daemon offers only 2026-07-28 ([daemon]
+        protocol = "2026"), where it refuses initialize. Both serve the same
+        tools and answer the same asks (a server-initiated elicitation on the
+        handshake, a returned question on 2026, both through `answer`); the
+        handshake is kept as the default because it is the long-tested path."""
+        return "2026-07-28" if self.cfg.protocol == "2026" else "legacy"
 
     async def _call(
         self,
@@ -171,8 +178,16 @@ class DaemonClient:
         last: Exception | None = None
         while time.monotonic() < deadline:
             try:
-                async with self._make_client() as client:
-                    await client.ping()
+                if self._mode == "legacy":
+                    async with self._make_client() as client:
+                        await client.ping()
+                else:
+                    # 2026-07-28 has no ping, and a client pinned to it opens no
+                    # connection on entry; an auto client sends server/discover
+                    # as it connects, which is the round-trip that proves the
+                    # daemon answers.
+                    async with self._make_client(mode="auto"):
+                        pass
                 return
             except Exception as e:  # noqa: BLE001 — any error means not-ready-yet
                 last = e

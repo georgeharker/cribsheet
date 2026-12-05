@@ -4,11 +4,11 @@ There is no per-connection current project (design: "Retire use_project and
 implicit anchoring (all eras)"): every call names its project, or is ASKED for
 it, and the answer is for that call only. How crib asks depends on the era:
 
-  1. HANDSHAKE (what the daemon advertises): a server-initiated
+  1. HANDSHAKE (offered under protocol "auto" and "handshake"): a server-initiated
      `elicitation/create` on the same connection; a client without an
      elicitation handler gets the actionable refusal.
-  2. 2026-07-28 (a client that speaks it directly; the pin only steers
-     `mode="auto"` probing): the ask is RETURNED as an `InputRequiredResult` and
+  2. 2026-07-28 (offered under "auto" and "2026"; under "handshake" a
+     client that speaks it directly is still served): the ask is RETURNED as an `InputRequiredResult` and
      the client retries with the answer (crib/server.py `_ask_per_call`), for
      the unanchored read and the destructive confirm alike.
 
@@ -47,7 +47,14 @@ def crib(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def http_url(crib):
+def protocol():
+    """`[daemon] protocol` for the served daemon; override with
+    `@pytest.mark.parametrize("protocol", [...])`."""
+    return "auto"
+
+
+@pytest.fixture()
+def http_url(crib, protocol):
     """A REAL daemon: the FastMCP app on streamable HTTP via uvicorn, on an
     ephemeral port, prepared the PRODUCTION way (_prepare_http_serve — the same
     function _serve_async's http branch calls) so the era/idle behavior under
@@ -60,7 +67,7 @@ def http_url(crib):
     from crib.server import _prepare_http_serve
 
     mcp = build_server(crib)
-    _prepare_http_serve(mcp)
+    _prepare_http_serve(mcp, protocol)
     app = mcp.http_app(transport="streamable-http")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -141,21 +148,118 @@ def test_project_use_and_current_are_gone(crib, http_url):
     assert "note_lookup" in names
 
 
-def test_a_default_auto_client_negotiates_the_handshake_era(crib, http_url):
-    """The era pin still steers a DEFAULT fastmcp client (mode="auto", which
-    probes server/discover) onto the handshake era; lifting it is its own step."""
+def _connect(url, mode, project="alpha"):
+    """Open a client with `mode`, call one read; (negotiated revision, data)."""
     from fastmcp import Client
 
-    asyncio.run(crib.project_create("alpha"))
-
     async def session():
-        async with Client(http_url) as c:  # mode defaults to "auto"
-            out = await c.call_tool("note_lookup", {"project": "alpha", "query": "x"})
+        async with Client(url, mode=mode) as c:
+            out = await c.call_tool("note_lookup", {"project": project, "query": "x"})
             return getattr(c, "protocol_version", None), out
 
-    era, out = asyncio_run(session())
-    assert era is not None and era != "2026-07-28"
-    assert out is not None
+    return asyncio_run(session())
+
+
+def _discover(url):
+    """POST server/discover as a 2026 client would; the result dict."""
+    import httpx
+
+    r = httpx.post(
+        url,
+        json={"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {
+            "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                      "io.modelcontextprotocol/clientCapabilities": {}}}},
+        headers={"accept": "application/json, text/event-stream",
+                 "content-type": "application/json",
+                 "mcp-protocol-version": "2026-07-28",
+                 "mcp-method": "server/discover"},
+        timeout=10,
+    )
+    body = r.text
+    if body.lstrip().startswith("event:") or "data:" in body:
+        import json as _json
+
+        body = next(line[5:] for line in body.splitlines() if line.startswith("data:"))
+        return _json.loads(body)["result"]
+    return r.json()["result"]
+
+
+def test_auto_offers_both_revisions(crib, http_url):
+    """The default: discover lists 2026-07-28 (with what the combiner records:
+    capabilities, instructions, serverInfo), so a probing client gets 2026,
+    and a handshake client is still served."""
+    asyncio.run(crib.project_create("alpha"))
+    found = _discover(http_url)
+    versions = found.get("supportedVersions") or found.get("supported_versions")
+    assert "2026-07-28" in versions
+    assert found.get("capabilities", {}).get("tools") is not None
+    assert found.get("instructions")
+    meta = found.get("_meta", {})
+    from crib import __version__
+
+    info = meta.get("io.modelcontextprotocol/serverInfo", {})
+    assert info.get("name") == "cribsheet" and info.get("version") == __version__
+    era, out = _connect(http_url, "auto")
+    assert era == "2026-07-28" and out is not None
+    era, out = _connect(http_url, "legacy")
+    assert era != "2026-07-28" and out is not None
+
+
+@pytest.mark.parametrize("protocol", ["handshake"])
+def test_handshake_offers_only_the_handshake(crib, http_url):
+    """protocol = "handshake": discover lists nothing, so a probing client
+    falls back to the stateful handshake."""
+    asyncio.run(crib.project_create("alpha"))
+    found = _discover(http_url)
+    assert not (found.get("supportedVersions") or found.get("supported_versions"))
+    era, out = _connect(http_url, "auto")
+    assert era is not None and era != "2026-07-28" and out is not None
+
+
+@pytest.mark.parametrize("protocol", ["2026"])
+def test_2026_only_refuses_the_handshake(crib, http_url):
+    """protocol = "2026": 2026-07-28 is served, initialize is refused with the
+    setting named, and a probing client lands on 2026."""
+    asyncio.run(crib.project_create("alpha"))
+    era, out = _connect(http_url, "auto")
+    assert era == "2026-07-28" and out is not None
+    with pytest.raises(Exception, match="2026-07-28 only"):
+        _connect(http_url, "legacy")
+
+
+@pytest.mark.parametrize("protocol", ["2026"])
+def test_the_cli_speaks_2026_to_a_2026_only_daemon(crib, http_url):
+    """The CLI's client follows [daemon] protocol: on "2026" it connects with
+    2026-07-28 and still answers the delete confirmation (a returned ask)."""
+    from urllib.parse import urlparse
+
+    from crib import cli
+    from crib.client import DaemonClient
+    from crib.config import DaemonConfig
+
+    asyncio.run(crib.project_create("doomed"))
+    u = urlparse(http_url)
+    client = DaemonClient(DaemonConfig(host=u.hostname, port=u.port, protocol="2026"))
+    assert client._mode == "2026-07-28"
+    asyncio.run(client._call("project_delete", {"project": "doomed"}, None,
+                             cli._delete_confirmation("doomed")))
+    assert "doomed" not in crib.projects()
+
+
+def test_the_cli_keeps_the_handshake_otherwise():
+    from crib.client import DaemonClient
+    from crib.config import DaemonConfig
+
+    for p in ("auto", "handshake"):
+        assert DaemonClient(DaemonConfig(protocol=p))._mode == "legacy"
+
+
+def test_an_unknown_protocol_setting_is_refused():
+    from crib.config import DaemonConfig
+
+    with pytest.raises(ValueError, match="auto, handshake or 2026"):
+        DaemonConfig(protocol="legacy").resolved_protocol()
+    assert DaemonConfig().resolved_protocol() == "auto"
 
 
 # ── 2026-07-28: the ask is RETURNED and answered on the retry ────────────────

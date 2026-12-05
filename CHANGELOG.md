@@ -9,6 +9,27 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [Unreleased]
+
+### Changed
+
+- **The daemon offers both MCP protocol revisions.** A client that asks with
+  `server/discover` (mcp-combiner, fastmcp's default client) now gets
+  2026-07-28; a client that sends `initialize` still gets the stateful
+  handshake. crib keeps nothing per connection (projects are named per call,
+  and its questions are answered per call on 2026), so both get the same
+  tools and behaviour. Behind mcp-combiner, this means one shared connection
+  to crib for every chat instead of one per chat.
+- New setting `[daemon] protocol`: `"auto"` (the default, both), `"handshake"`
+  (only the stateful handshake, as before) or `"2026"` (only 2026-07-28;
+  `initialize` is refused with a message naming the setting). The `crib`
+  command line follows it, speaking 2026-07-28 to a daemon set to `"2026"`.
+
+### Fixed
+
+- The server reports crib's own version in `serverInfo`; it reported
+  fastmcp's.
+
 ## [0.29.2] - 2026-12-04
 
 ### Changed

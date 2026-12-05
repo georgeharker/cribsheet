@@ -323,6 +323,9 @@ class DuckDBConfig:
     attach_timeout: float = 60.0
 
 
+PROTOCOLS = ("auto", "handshake", "2026")
+
+
 @dataclass
 class DaemonConfig:
     """The long-lived `crib --mcp --http` process the CLI attaches to.
@@ -347,6 +350,20 @@ class DaemonConfig:
     # watch_catchup_s seconds in its place.
     watch_probe_s: float = 60.0
     watch_catchup_s: float = 120.0
+    # Which MCP protocol revisions the daemon offers: "auto" offers both (a
+    # client that asks with server/discover gets 2026-07-28, one that sends
+    # initialize gets the stateful handshake); "handshake" offers only the
+    # handshake; "2026" offers only 2026-07-28 and refuses initialize. crib
+    # keeps no per-connection state, so every choice serves the same tools.
+    protocol: str = "auto"
+
+    def resolved_protocol(self) -> str:
+        """`protocol`, checked (see `protocol`)."""
+        if self.protocol not in PROTOCOLS:
+            raise ValueError(
+                f"[daemon] protocol must be auto, handshake or 2026, "
+                f"not {self.protocol!r}")
+        return self.protocol
 
 
 @dataclass

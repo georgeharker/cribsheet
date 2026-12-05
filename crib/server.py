@@ -513,8 +513,13 @@ def build_server(crib: Crib | None = None, tools: str | list[str] | None = None)
             "call it. "
         )
     crib = crib or Crib.open()
+    from crib import __version__
+
     mcp = FastMCP(
         "cribsheet",
+        # crib's own version in serverInfo (initialize and discover alike);
+        # left out, fastmcp reports its own version there.
+        version=__version__,
         instructions=(
             preamble + "Shared, durable project memory and code index: markdown notes "
             "with semantic + keyword search, a decision graph, a plan facet and a "
@@ -1288,51 +1293,79 @@ def build_server(crib: Crib | None = None, tools: str | list[str] | None = None)
     return mcp
 
 
-def _prepare_http_serve(mcp) -> None:
+def _prepare_http_serve(mcp, protocol: str = "auto") -> None:
     """Prep the FastMCP server for ITS HTTP face (called from `_serve_async`'s
-    http branch — deliberately NOT from `build_server`: the in-memory transport
-    shares one stream pair, where an auto client's discover probe would open the
-    modern era before the handshake- fallback can take effect; over HTTP the
-    probe is a separate connection, so the pin lands cleanly there)."""
+    http branch — deliberately NOT from `build_server`: on the in-memory
+    transport one stream pair carries every request, so a revision choice made
+    there would not be the daemon's real behaviour; over HTTP each request
+    carries its own revision, so the choice lands cleanly).
+
+    `protocol` is `[daemon] protocol` (crib.config.DaemonConfig):
+      • "auto"      — offer both: server/discover lists 2026-07-28 (mcp 2's
+        default answer, with capabilities, instructions and serverInfo), and
+        initialize still opens a handshake session.
+      • "handshake" — offer only the handshake (`_offer_handshake_only`).
+      • "2026"      — offer only 2026-07-28 (`_refuse_handshake`).
+    crib keeps no per-connection state (projects are named per call, and every
+    ask is answered per call on 2026), so the choice changes how a client
+    connects, never what it gets."""
     # Sessions must not silently reset mid-chat (§15): mcp 2 expires idle
     # stateful HTTP sessions after 30 min by default; 24h is beyond any pause
-    # while still eventually reaping a vanished client.
+    # while still eventually reaping a vanished client. Handshake sessions only.
     import fastmcp
 
     # pydantic settings on the fastmcp 4 line have this field; setattr because
     # the type resolver may resolve a different fastmcp.
     setattr(fastmcp.settings, "http_session_idle_timeout", 86_400)  # noqa: B010
-    # The daemon still ADVERTISES the handshake era only (see the docstring);
-    # a 2026-era request is still served, per request.
-    _pin_legacy_era(mcp)
+    if protocol == "handshake":
+        _offer_handshake_only(mcp)
+    elif protocol == "2026":
+        _refuse_handshake(mcp)
+    elif protocol != "auto":
+        raise ValueError(f"unknown protocol choice {protocol!r}")
 
 
-def _pin_legacy_era(mcp) -> None:
-    """Advertise ONLY the handshake era, so clients with era defaults (and the
-    combiner's `protocol: auto` upstream probe) negotiate the handshake.
-
-    crib no longer depends on the handshake for correctness: there is no
-    per-connection state (projects are named per call), and on the 2026-07-28
-    era every ask is returned per call (`InputRequiredResult`, see `_ask`), so a
-    2026 request is served properly when one arrives. The pin remains only
-    because LIFTING it is its own step (design: "Retire use_project and implicit
-    anchoring (all eras), then advertise 2026"): it changes how the combiner
-    connects (2026 over one shared connection, `isolate` ignored), and wants an
-    end-to-end check against the combiner first. Lifting it is deleting this
-    handler.
+def _offer_handshake_only(mcp) -> None:
+    """Answer server/discover with no supported versions, so a client that
+    probes (fastmcp's `mode="auto"`, mcp-combiner's auto) falls back to the
+    stateful handshake. A client that speaks 2026-07-28 without probing is
+    still served per request: mcp 2 routes each request by its header.
 
     (Direct mcp 2 lowlevel-server API: `mcp._mcp_server` is fastmcp's own
     surface into it — the same route fastmcp's internal code takes. If a later
-    fastmcp moves it, the e2e HTTP session tests fail loudly, flagging the
-    migration.)"""
+    fastmcp moves it, tests/test_http_session.py fails loudly.)"""
     from mcp.types import DiscoverResult, RequestParams, ServerCapabilities
 
-    async def legacy_only_discover(ctx, params=None):  # noqa: ANN001
+    async def handshake_only_discover(ctx, params=None):  # noqa: ANN001
         return DiscoverResult(supported_versions=[], capabilities=ServerCapabilities())
 
     mcp._mcp_server.add_request_handler(
-        "server/discover", RequestParams, legacy_only_discover
+        "server/discover", RequestParams, handshake_only_discover
     )
+
+
+REFUSE_HANDSHAKE = (
+    "cribsheet is set to MCP protocol 2026-07-28 only ([daemon] protocol = "
+    "\"2026\"), so it does not accept initialize: connect with 2026-07-28, or set "
+    "protocol to \"auto\" (offer both) or \"handshake\""
+)
+
+
+def _refuse_handshake(mcp) -> None:
+    """Refuse initialize, so only 2026-07-28 is served. mcp 2 reserves the
+    initialize handler for its runner and points at `Server.middleware` to
+    wrap it; a middleware that raises vetoes it before any session state is
+    committed. Without initialize, no handshake request gets past mcp 2's
+    initialization gate, so this one check closes the handshake."""
+    from mcp.shared.exceptions import MCPError
+    from mcp.types import INVALID_REQUEST
+
+    async def refuse_initialize(ctx, call_next):  # noqa: ANN001
+        if ctx.method == "initialize":
+            raise MCPError(code=INVALID_REQUEST, message=REFUSE_HANDSHAKE)
+        return await call_next(ctx)
+
+    mcp._mcp_server.middleware.append(refuse_initialize)
 
 
 async def _serve_async(
@@ -1385,9 +1418,9 @@ async def _serve_async(
         if transport == "stdio":
             await mcp.run_async(transport="stdio")
         else:
-            # Keep a chat's session state alive across an idle pause and pin the
-            # handshake era (both live in _prepare_http_serve; see its rationale).
-            _prepare_http_serve(mcp)
+            # Keep a handshake session alive across an idle pause, and offer the
+            # protocol revisions [daemon] protocol names (see _prepare_http_serve).
+            _prepare_http_serve(mcp, crib.config.daemon.resolved_protocol())
             # Optional inbound bearer auth on /mcp (off unless CRIBSHEET_AUTH_TOKEN
             # is set). inbound_auth.py is vendored byte-identical from mcp-companion's
             # combiner — no dependency on it. /health stays open.
