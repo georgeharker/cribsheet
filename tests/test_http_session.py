@@ -67,8 +67,8 @@ def http_url(crib, protocol):
     from crib.server import _prepare_http_serve
 
     mcp = build_server(crib)
-    _prepare_http_serve(mcp, protocol)
-    app = mcp.http_app(transport="streamable-http")
+    mw = _prepare_http_serve(mcp, protocol)
+    app = mcp.http_app(transport="streamable-http", middleware=mw)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -227,6 +227,39 @@ def test_2026_only_refuses_the_handshake(crib, http_url):
         _connect(http_url, "legacy")
 
 
+def _post(url, method, version=None, session=None, notify=False):
+    """One raw JSON-RPC POST; the httpx response."""
+    import httpx
+
+    headers = {"accept": "application/json, text/event-stream",
+               "content-type": "application/json"}
+    if version:
+        headers["mcp-protocol-version"] = version
+    if session:
+        headers["mcp-session-id"] = session
+    msg = {"jsonrpc": "2.0", "method": method, "params": {}}
+    if method == "initialize":
+        msg["params"] = {"protocolVersion": "2025-11-25", "capabilities": {},
+                         "clientInfo": {"name": "t", "version": "0"}}
+    if not notify:
+        msg["id"] = 1
+    return httpx.post(url, json=msg, headers=headers, timeout=10)
+
+
+@pytest.mark.parametrize("protocol", ["2026"])
+def test_2026_only_never_opens_a_handshake_session(crib, http_url):
+    """The review's bypass: initialize refused, then notifications/initialized
+    and a tool call on the session it handed out. At the HTTP gate no session
+    id is handed out and every handshake-era request is a 400."""
+    r = _post(http_url, "initialize")
+    assert r.status_code == 400 and "mcp-session-id" not in r.headers
+    assert "2026-07-28 only" in r.text
+    for method, notify in (("notifications/initialized", True), ("tools/list", False)):
+        r = _post(http_url, method, version="2025-11-25", session="anything",
+                  notify=notify)
+        assert r.status_code == 400
+
+
 @pytest.mark.parametrize("protocol", ["2026"])
 def test_the_cli_speaks_2026_to_a_2026_only_daemon(crib, http_url):
     """The CLI's client follows [daemon] protocol: on "2026" it connects with
@@ -252,6 +285,24 @@ def test_the_cli_keeps_the_handshake_otherwise():
 
     for p in ("auto", "handshake"):
         assert DaemonClient(DaemonConfig(protocol=p))._mode == "legacy"
+
+
+def test_the_protocol_setting_is_checked_when_the_config_loads(tmp_path, capsys):
+    """A bare TOML number reads as the same choice; an unknown value warns,
+    names the file, and falls back to "auto" (both revisions)."""
+    from crib.client import DaemonClient
+    from crib.config import Config
+
+    f = tmp_path / "config.toml"
+    f.write_text("[daemon]\nprotocol = 2026\n")
+    cfg = Config.load(f)
+    assert cfg.daemon.protocol == "2026"
+    assert DaemonClient(cfg.daemon)._mode == "2026-07-28"
+    f.write_text('[daemon]\nprotocol = "modern"\n')
+    cfg = Config.load(f)
+    assert cfg.daemon.protocol == "auto"
+    err = capsys.readouterr().err
+    assert "protocol" in err and str(f) in err
 
 
 def test_an_unknown_protocol_setting_is_refused():

@@ -86,7 +86,8 @@ ERA_HANDSHAKE = "handshake"  # asks with a server-initiated request (ctx.elicit)
 ERA_STATELESS = "stateless"  # mcp 2026-07-28: asks by returning InputRequiredResult
 
 # mcp 2 serves both eras off one app, routed per request by this header (see
-# crib/server.py `_pin_legacy_era` and crib/client.py's `mode="legacy"` pin).
+# crib/server.py `_prepare_http_serve` for [daemon] protocol, and
+# crib/client.py `DaemonClient._mode`).
 _PROTOCOL_HEADER = "mcp-protocol-version"
 _STATELESS_PROTOCOL = "2026-07-28"
 

@@ -22,8 +22,12 @@ version has no heading here.
   to crib for every chat instead of one per chat.
 - New setting `[daemon] protocol`: `"auto"` (the default, both), `"handshake"`
   (only the stateful handshake, as before) or `"2026"` (only 2026-07-28;
-  `initialize` is refused with a message naming the setting). The `crib`
-  command line follows it, speaking 2026-07-28 to a daemon set to `"2026"`.
+  any other request is refused with HTTP 400 and a message naming the
+  setting, and no handshake session is ever opened). The `crib` command line
+  follows it, speaking 2026-07-28 to a daemon set to `"2026"`. The Claude,
+  OpenCode and Pi plugins connect to the daemon directly with the handshake,
+  so use `"2026"` only when every client reaches crib through mcp-combiner. A
+  value crib doesn't recognise warns, naming the file, and uses `"auto"`.
 
 ### Fixed
 

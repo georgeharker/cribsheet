@@ -359,11 +359,12 @@ class DaemonConfig:
 
     def resolved_protocol(self) -> str:
         """`protocol`, checked (see `protocol`)."""
-        if self.protocol not in PROTOCOLS:
+        proto = str(self.protocol).strip()
+        if proto not in PROTOCOLS:
             raise ValueError(
                 f"[daemon] protocol must be auto, handshake or 2026, "
                 f"not {self.protocol!r}")
-        return self.protocol
+        return proto
 
 
 @dataclass
@@ -475,6 +476,17 @@ class Config:
                 setattr(
                     cfg, name, _table(kind, getattr(cfg, name), t, config_file, name)
                 )
+        # [daemon] protocol: a bare `protocol = 2026` is a TOML number, so
+        # compare as text; anything else warns and falls back to "auto" (both
+        # revisions, a superset of either pin) instead of failing every command.
+        proto = str(cfg.daemon.protocol).strip()
+        if proto not in PROTOCOLS:
+            _warn(
+                f"{config_file}: [daemon] protocol must be \"auto\", \"handshake\" "
+                f"or \"2026\", got {cfg.daemon.protocol!r}; using \"auto\""
+            )
+            proto = "auto"
+        cfg.daemon.protocol = proto
         if isinstance(el := data.get("elaborate"), dict):
             cfg.elaborate = {
                 str(k): dict(v) for k, v in el.items() if isinstance(v, dict)

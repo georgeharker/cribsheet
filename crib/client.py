@@ -156,7 +156,7 @@ class DaemonClient:
         tools and answer the same asks (a server-initiated elicitation on the
         handshake, a returned question on 2026, both through `answer`); the
         handshake is kept as the default because it is the long-tested path."""
-        return "2026-07-28" if self.cfg.protocol == "2026" else "legacy"
+        return "2026-07-28" if str(self.cfg.protocol).strip() == "2026" else "legacy"
 
     async def _call(
         self,

@@ -1301,25 +1301,33 @@ def build_server(crib: Crib | None = None, tools: str | list[str] | None = None)
     return mcp
 
 
-def _prepare_http_serve(mcp, protocol: str = "auto") -> None:
+def _prepare_http_serve(mcp, protocol: str = "auto") -> list:
     """Prep the FastMCP server for ITS HTTP face (called from `_serve_async`'s
     http branch — deliberately NOT from `build_server`: on the in-memory
     transport one stream pair carries every request, so a revision choice made
     there would not be the daemon's real behaviour; over HTTP each request
-    carries its own revision, so the choice lands cleanly).
+    carries its own revision, so the choice lands cleanly). Returns the ASGI
+    middleware the HTTP app must be built with.
 
     `protocol` is `[daemon] protocol` (crib.config.DaemonConfig):
       • "auto"      — offer both: server/discover lists 2026-07-28 (mcp 2's
         default answer, with capabilities, instructions and serverInfo), and
         initialize still opens a handshake session.
       • "handshake" — offer only the handshake (`_offer_handshake_only`).
-      • "2026"      — offer only 2026-07-28 (`_refuse_handshake`).
+      • "2026"      — offer only 2026-07-28 (`Only2026`, at the HTTP layer).
     crib keeps no per-connection state (projects are named per call, and every
     ask is answered per call on 2026), so the choice changes how a client
     connects, never what it gets."""
-    # Sessions must not silently reset mid-chat (§15): mcp 2 expires idle
-    # stateful HTTP sessions after 30 min by default; 24h is beyond any pause
-    # while still eventually reaping a vanished client. Handshake sessions only.
+    if protocol not in ("auto", "handshake", "2026"):
+        raise ValueError(f"unknown protocol choice {protocol!r}")
+    if protocol == "2026":
+        from starlette.middleware import Middleware
+
+        return [Middleware(Only2026)]
+    # Handshake sessions must not silently reset mid-chat (§15): mcp 2 expires
+    # idle stateful HTTP sessions after 30 min by default; 24h is beyond any
+    # pause while still eventually reaping a vanished client. Not on "2026",
+    # where no session is ever admitted.
     import fastmcp
 
     # pydantic settings on the fastmcp 4 line have this field; setattr because
@@ -1327,10 +1335,7 @@ def _prepare_http_serve(mcp, protocol: str = "auto") -> None:
     setattr(fastmcp.settings, "http_session_idle_timeout", 86_400)  # noqa: B010
     if protocol == "handshake":
         _offer_handshake_only(mcp)
-    elif protocol == "2026":
-        _refuse_handshake(mcp)
-    elif protocol != "auto":
-        raise ValueError(f"unknown protocol choice {protocol!r}")
+    return []
 
 
 def _offer_handshake_only(mcp) -> None:
@@ -1354,26 +1359,45 @@ def _offer_handshake_only(mcp) -> None:
 
 REFUSE_HANDSHAKE = (
     "cribsheet is set to MCP protocol 2026-07-28 only ([daemon] protocol = "
-    "\"2026\"), so it does not accept initialize: connect with 2026-07-28, or set "
-    "protocol to \"auto\" (offer both) or \"handshake\""
+    "\"2026\"), so it does not accept the initialize handshake: connect with "
+    "2026-07-28, or set protocol to \"auto\" (offer both) or \"handshake\""
 )
 
 
-def _refuse_handshake(mcp) -> None:
-    """Refuse initialize, so only 2026-07-28 is served. mcp 2 reserves the
-    initialize handler for its runner and points at `Server.middleware` to
-    wrap it; a middleware that raises vetoes it before any session state is
-    committed. Without initialize, no handshake request gets past mcp 2's
-    initialization gate, so this one check closes the handshake."""
-    from mcp.shared.exceptions import MCPError
-    from mcp.types import INVALID_REQUEST
+class Only2026:
+    """ASGI gate for `[daemon] protocol = "2026"`: every MCP request must carry
+    a 2026-07-28 (or later) `mcp-protocol-version` header, or it is refused
+    with HTTP 400 before mcp 2 sees it. Refusing at this layer, not inside the
+    MCP server, matters: mcp 2 answers a refused `initialize` with HTTP 200 and
+    a session id, and keeps that session, which a bare
+    `notifications/initialized` would then unlock. Here no handshake request
+    ever reaches the session manager, so no session is ever created. Paths
+    other than the MCP endpoint (/health) pass through."""
 
-    async def refuse_initialize(ctx, call_next):  # noqa: ANN001
-        if ctx.method == "initialize":
-            raise MCPError(code=INVALID_REQUEST, message=REFUSE_HANDSHAKE)
-        return await call_next(ctx)
+    def __init__(self, app) -> None:  # noqa: ANN001
+        self.app = app
 
-    mcp._mcp_server.middleware.append(refuse_initialize)
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope.get("type") == "http" and scope.get("path", "").rstrip("/").endswith("/mcp"):
+            from crib.session import ERA_STATELESS, _era_of_version
+
+            headers = dict(scope.get("headers") or [])
+            version = headers.get(b"mcp-protocol-version", b"").decode("latin-1")
+            if _era_of_version(version) != ERA_STATELESS:
+                import json as _json
+
+                body = _json.dumps({
+                    "jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32600, "message": REFUSE_HANDSHAKE},
+                }).encode()
+                await send({
+                    "type": "http.response.start", "status": 400,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(body)).encode())],
+                })
+                await send({"type": "http.response.body", "body": body})
+                return
+        await self.app(scope, receive, send)
 
 
 async def _serve_async(
@@ -1428,7 +1452,9 @@ async def _serve_async(
         else:
             # Keep a handshake session alive across an idle pause, and offer the
             # protocol revisions [daemon] protocol names (see _prepare_http_serve).
-            _prepare_http_serve(mcp, crib.config.daemon.resolved_protocol())
+            protocol_mw = _prepare_http_serve(
+                mcp, crib.config.daemon.resolved_protocol()
+            )
             # Optional inbound bearer auth on /mcp (off unless CRIBSHEET_AUTH_TOKEN
             # is set). inbound_auth.py is vendored byte-identical from mcp-companion's
             # combiner — no dependency on it. /health stays open.
@@ -1436,7 +1462,7 @@ async def _serve_async(
 
             from crib.inbound_auth import BearerAuthMiddleware, resolve_auth_token
 
-            _mw: list[Middleware] = []
+            _mw: list[Middleware] = list(protocol_mw)
             _tok = resolve_auth_token("CRIBSHEET_AUTH_TOKEN")
             if _tok:
                 _mw.append(
