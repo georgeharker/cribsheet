@@ -1307,7 +1307,8 @@ def _prepare_http_serve(mcp, protocol: str = "auto") -> list:
     transport one stream pair carries every request, so a revision choice made
     there would not be the daemon's real behaviour; over HTTP each request
     carries its own revision, so the choice lands cleanly). Returns the ASGI
-    middleware the HTTP app must be built with.
+    middleware the HTTP app must be built with: the `Only2026` gate on "2026",
+    an empty list otherwise.
 
     `protocol` is `[daemon] protocol` (crib.config.DaemonConfig):
       • "auto"      — offer both: server/discover lists 2026-07-28 (mcp 2's
@@ -1372,7 +1373,7 @@ class Only2026:
     a session id, and keeps that session, which a bare
     `notifications/initialized` would then unlock. Here no handshake request
     ever reaches the session manager, so no session is ever created. Paths
-    other than the MCP endpoint (/health) pass through."""
+    other than the MCP endpoint pass through."""
 
     def __init__(self, app) -> None:  # noqa: ANN001
         self.app = app
@@ -1381,9 +1382,12 @@ class Only2026:
         if scope.get("type") == "http" and scope.get("path", "").rstrip("/").endswith("/mcp"):
             from crib.session import ERA_STATELESS, _era_of_version
 
-            headers = dict(scope.get("headers") or [])
-            version = headers.get(b"mcp-protocol-version", b"").decode("latin-1")
-            if _era_of_version(version) != ERA_STATELESS:
+            # Exactly ONE version header, and it must be 2026: mcp 2 reads the
+            # first of repeated headers, so a second header could otherwise
+            # pass the gate while the server opened a handshake session.
+            versions = [v.decode("latin-1") for k, v in scope.get("headers") or []
+                        if k.lower() == b"mcp-protocol-version"]
+            if len(versions) != 1 or _era_of_version(versions[0]) != ERA_STATELESS:
                 import json as _json
 
                 body = _json.dumps({
@@ -1462,7 +1466,9 @@ async def _serve_async(
 
             from crib.inbound_auth import BearerAuthMiddleware, resolve_auth_token
 
-            _mw: list[Middleware] = list(protocol_mw)
+            # Auth first (outermost), then the protocol gate: an unauthenticated
+            # caller gets a plain 401, not a message about the protocol setting.
+            _mw: list[Middleware] = []
             _tok = resolve_auth_token("CRIBSHEET_AUTH_TOKEN")
             if _tok:
                 _mw.append(
@@ -1472,6 +1478,7 @@ async def _serve_async(
                         is_protected=lambda p: p != "/health",
                     )
                 )
+            _mw.extend(protocol_mw)
             DIAG.milestone("serving", transport="http", port=port)
             await mcp.run_async(transport="http", host=host, port=port, middleware=_mw)
     finally:

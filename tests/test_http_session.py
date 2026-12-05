@@ -254,6 +254,23 @@ def test_2026_only_never_opens_a_handshake_session(crib, http_url):
     r = _post(http_url, "initialize")
     assert r.status_code == 400 and "mcp-session-id" not in r.headers
     assert "2026-07-28 only" in r.text
+    # a second version header must not smuggle a handshake past the gate
+    # (mcp 2 reads the first of repeated headers), in either order
+    import httpx
+
+    for pair in (("2025-11-25", "2026-07-28"), ("2026-07-28", "2025-11-25")):
+        r = httpx.post(
+            http_url,
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                  "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                             "clientInfo": {"name": "t", "version": "0"}}},
+            headers=[("accept", "application/json, text/event-stream"),
+                     ("content-type", "application/json"),
+                     ("mcp-protocol-version", pair[0]),
+                     ("mcp-protocol-version", pair[1])],
+            timeout=10,
+        )
+        assert r.status_code == 400 and "mcp-session-id" not in r.headers
     for method, notify in (("notifications/initialized", True), ("tools/list", False)):
         r = _post(http_url, method, version="2025-11-25", session="anything",
                   notify=notify)
@@ -316,6 +333,7 @@ def test_an_unknown_protocol_setting_is_refused():
 # ── 2026-07-28: the ask is RETURNED and answered on the retry ────────────────
 
 
+@pytest.mark.parametrize("protocol", ["auto", "2026"])
 def test_2026_an_explicit_project_needs_no_ask(crib, http_url):
     from fastmcp import Client
 
@@ -331,6 +349,7 @@ def test_2026_an_explicit_project_needs_no_ask(crib, http_url):
     assert asked == []
 
 
+@pytest.mark.parametrize("protocol", ["auto", "2026"])
 def test_2026_asks_per_call_by_returning_the_question(crib, http_url):
     """A selector-less read on 2026: crib returns an InputRequiredResult, the
     client asks its human and retries with the answer, the call runs. Every
@@ -352,6 +371,7 @@ def test_2026_asks_per_call_by_returning_the_question(crib, http_url):
     assert len(asked) == 2
 
 
+@pytest.mark.parametrize("protocol", ["auto", "2026"])
 def test_2026_a_declined_ask_refuses_actionably(crib, http_url):
     from fastmcp import Client
     from fastmcp.client.elicitation import ElicitResult
@@ -368,6 +388,7 @@ def test_2026_a_declined_ask_refuses_actionably(crib, http_url):
         asyncio_run(session())
 
 
+@pytest.mark.parametrize("protocol", ["auto", "2026"])
 def test_2026_destructive_confirm_is_asked_per_call(crib, http_url):
     """project_delete confirms by asking; on 2026 the confirmation round-trips
     as a returned ask, sealed to this call, and a wrong echo aborts."""
@@ -390,6 +411,7 @@ def test_2026_destructive_confirm_is_asked_per_call(crib, http_url):
     assert len(asked) == 1 and "doomed" not in crib.projects()
 
 
+@pytest.mark.parametrize("protocol", ["auto", "2026"])
 def test_2026_a_write_with_no_project_asks_for_its_target(crib, http_url):
     """The served schema requires project or project_path on writes (so a
     validating client or proxy never omits both); a client that does omit
