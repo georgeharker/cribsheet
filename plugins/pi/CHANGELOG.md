@@ -9,6 +9,35 @@ This file ships in the Pi package, where Pi shows the entries newer than the
 version you last ran. `scripts/bump-version.sh` refuses a release whose
 version has no heading here.
 
+## [0.30.0] - 2026-12-04
+
+### Changed
+
+- **The daemon offers both MCP protocol revisions.** A client that asks with
+  `server/discover` (mcp-combiner, fastmcp's default client) now gets
+  2026-07-28; a client that sends `initialize` still gets the stateful
+  handshake. crib keeps nothing per connection (projects are named per call,
+  and its questions are answered per call on 2026), so both get the same
+  tools and behaviour. Behind mcp-combiner, this means one shared connection
+  to crib for every chat instead of one per chat.
+- New setting `[daemon] protocol`, named by behaviour: `"auto"` (the
+  default, both), `"stateful"` (only the `initialize` handshake, as before)
+  or `"stateless"` (only 2026-07-28; `"2026-07-28"` is accepted as the same
+  choice). On `"stateless"` any other request is refused with HTTP 400 and a
+  message naming the setting, and no handshake session is ever opened. The
+  `crib` command line follows it, speaking 2026-07-28 to a stateless daemon.
+  The Claude, OpenCode and Pi plugins connect to the daemon directly with the
+  handshake, so use `"stateless"` only when every client reaches crib through
+  mcp-combiner. A value crib doesn't recognise warns, naming the file, and
+  uses `"auto"`. mcp-combiner and the Pi extension use the same three names.
+
+### Fixed
+
+- The server reports crib's own version in `serverInfo`; it reported
+  fastmcp's.
+- A declined or cancelled delete confirmation now says so, instead of
+  reporting that the confirmation "did not echo" the project name.
+
 ## [0.29.2] - 2026-12-04
 
 ### Changed
