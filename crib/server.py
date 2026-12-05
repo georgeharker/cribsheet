@@ -284,8 +284,16 @@ async def _confirm_destructive(project: str, verb: str, detail: str) -> None:
             f"support MCP elicitation — run `crib project delete {project}` "
             "in your terminal instead"
         ) from e
+    if chosen is None:  # declined, cancelled, or answered blank
+        raise CribUserError(
+            f"{verb} aborted: the confirmation was declined, cancelled or left "
+            f"blank; nothing was deleted"
+        )
     if chosen != project:
-        raise CribUserError(f"{verb} aborted: confirmation did not echo {project!r}")
+        raise CribUserError(
+            f"{verb} aborted: the confirmation did not echo {project!r} "
+            f"(got {chosen!r}); nothing was deleted"
+        )
 
 
 async def _read_project_elicit(crib: Crib, res: ProjectResolution) -> ProjectResolution:

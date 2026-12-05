@@ -326,6 +326,11 @@ def test_confirm_destructive_elicitation_paths(monkeypatch):
     _install(lambda msg: _Result("different"))
     with pytest.raises(CribUserError, match="did not echo"):
         run(_confirm_destructive("proj-a", "project_delete", "x"))
+    # declined / cancelled / blank: said as such, not as a wrong echo
+    for answer in (None, "   "):
+        _install(lambda msg, a=answer: _Result(a))
+        with pytest.raises(CribUserError, match="declined, cancelled or left blank"):
+            run(_confirm_destructive("proj-a", "project_delete", "x"))
 
     # no elicitation support → refusal naming the terminal path
     def _boom(msg):

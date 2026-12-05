@@ -339,6 +339,26 @@ def test_2026_destructive_confirm_is_asked_per_call(crib, http_url):
     assert len(asked) == 1 and "doomed" not in crib.projects()
 
 
+def test_2026_a_write_with_no_project_asks_for_its_target(crib, http_url):
+    """The served schema requires project or project_path on writes (so a
+    validating client or proxy never omits both); a client that does omit
+    both is asked on 2026, per call, and the note lands where it answered."""
+    from fastmcp import Client
+
+    asyncio.run(crib.project_create("alpha"))
+    handler, asked = _counting("alpha")
+
+    async def session():
+        async with Client(http_url, mode="2026-07-28",
+                          elicitation_handler=handler) as c:
+            return await c.call_tool(
+                "note_store", {"title": "asked", "content": "where does this go"})
+
+    out = _data(asyncio_run(session()))
+    assert len(asked) == 1
+    assert out["project"] == "alpha"
+
+
 # ── the CLI's delete, run BY the daemon (its warm state goes with it) ────────
 
 

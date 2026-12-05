@@ -29,6 +29,8 @@ version has no heading here.
 
 - The server reports crib's own version in `serverInfo`; it reported
   fastmcp's.
+- A declined or cancelled delete confirmation now says so, instead of
+  reporting that the confirmation "did not echo" the project name.
 
 ## [0.29.2] - 2026-12-04
 
