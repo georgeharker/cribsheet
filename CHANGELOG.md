@@ -13,9 +13,9 @@ version has no heading here.
 
 ### Changed
 
-- **onnxruntime telemetry is off.** Since 1.31, onnxruntime (which fastembed
-  runs on) sends usage data to Microsoft by default, on Linux too, with a
-  persistent device id. crib now sets `ORT_DISABLE_TELEMETRY=1` when it starts,
+- **onnxruntime telemetry is off.** Recent onnxruntime (which fastembed runs
+  on) sends usage data to Microsoft by default on Linux and macOS, not just
+  Windows, with a persistent device id. crib now sets `ORT_DISABLE_TELEMETRY=1` when it starts,
   before fastembed can load, so no crib process sends it. Setting the variable
   yourself still wins.
 

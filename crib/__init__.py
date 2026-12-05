@@ -21,10 +21,9 @@ except PackageNotFoundError:          # running from source without an install
 
 del PackageNotFoundError, _pkg_version
 
-# onnxruntime (under fastembed) sends usage telemetry to Microsoft by default
-# since 1.31, on Linux as well, with a persistent device id. It reads this
-# switch when it is imported, and every fastembed import is lazy, so setting it
-# here, before anything can load it, turns that off for every crib process and
-# the processes they start. setdefault: a value the user set explicitly wins.
+# Recent onnxruntime (under fastembed) sends usage telemetry to Microsoft by
+# default on Linux and macOS, not just Windows, with a persistent device id.
+# Every fastembed import is lazy, so setting the switch here, before onnxruntime
+# can start, turns that off for every crib process and the processes they start. setdefault: a value the user set explicitly wins.
 _os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 del _os
