@@ -49,6 +49,9 @@ read_lines() { # $1 = array name
 # ---- locate manifests -------------------------------------------------------
 MANIFESTS=()   # every file that gets the new version
 TARGETS=()     # parallel: "toml" | "json"
+# Filled by read_lines through eval, which linters can't follow; declaring them
+# here (empty) shows shellcheck and shuck they're assigned.
+_py=(); _cg=(); _pj=(); _oc=()
 
 # pyproject.toml: the project's own (root OR a package subdir, e.g. combiner/),
 # excluding vendored/submodule copies (vendor/, node_modules/).
